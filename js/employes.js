@@ -204,6 +204,7 @@ function renderEmployes() {
     (e.poste || '').toLowerCase().includes(q)
   );
 
+  renderCartes(list, mois);
   if (!list.length) {
     tb.innerHTML = '<tr><td colspan="10" class="at-empty">Aucun employ\u00e9. Cliquez sur \u00ab\u00a0+ Nouvel employ\u00e9\u00a0\u00bb.</td></tr>';
     renderPanel(false);
@@ -225,8 +226,8 @@ function renderEmployes() {
       '<td>' + (cred > 0.004 ? '<b style="color:#b3261e">' + money(cred) + '</b><small>\u00e0 rembourser</small>' : (cred < -0.004 ? '<small>trop rembours\u00e9 ' + money(-cred) + '</small>' : '<small>\u2014</small>')) + '</td>' +
       '<td>' + (solde > 0.004 ? '<b style="color:#8a5a12">' + money(solde) + '</b>' : '<small>' + (solde < -0.004 ? 'avance ' + money(-solde) : '\u2014') + '</small>') + '</td>' +
       '<td class="emp-act">' +
-        '<button class="btn s p" type="button" onclick="openAcomptes(\'' + e.id + '\')">Pointage</button>' +
-        '<button class="btn s" type="button" onclick="showFormEmploye(\'' + e.id + '\')">Modifier</button>' +
+        '<button class="btn s p" type="button" onclick="openAcomptes(\'' + e.id + '\',\'pointage\')">Pointage</button>' +
+        '<button class="btn s" type="button" onclick="openAcomptes(\'' + e.id + '\',\'profil\')">Modifier</button>' +
         '<button class="btn s d" type="button" onclick="removeEmploye(\'' + e.id + '\')">Supprimer</button>' +
       '</td></tr>';
   }).join('') +
@@ -264,6 +265,8 @@ function showFormEmploye(id) {
 function hideFormEmploye() {
   curEmploye = null;
   $e('#emp-form').style.display = 'none';
+  // formulaire ouvert dans le profil : on revient au résumé
+  if ($e('#ep-form-slot') && $e('#ep-form-slot').contains($e('#emp-form'))) { epRendreForm(); epOnglet('resume'); }
 }
 // Alias utilisé par le bouton Annuler dans le HTML
 function cancelFormEmploye() { hideFormEmploye(); }
@@ -322,33 +325,122 @@ async function removeEmploye(id) {
   const res = await sb.from('employes').delete().eq('id', id);
   if (res.error) { toastE('Erreur : ' + errMsgE(res.error)); return; }
 
-  if (String(selEmploye) === String(id)) { selEmploye = null; $e('#ac-panel').style.display = 'none'; }
+  if (String(selEmploye) === String(id)) closeAcomptes();
   toastE('Employ\u00e9 supprim\u00e9.');
   await loadEmployes();
 }
 
 /* ---------- Panneau pointage + acomptes ---------- */
-function openAcomptes(id) {
+function openAcomptes(id, tab) {
+  if (String(selEmploye) !== String(id)) { hsForm = null; crForm = null; }
   selEmploye = id; curAcompte = null;
   $e('#ac-montant').value = ''; $e('#ac-note').value = '';
   $e('#ac-submit').textContent = 'Ajouter l\u2019acompte';
   const mois = curMonth(), today = isoE(new Date());
   $e('#ac-date').value = today.startsWith(mois) ? today : mois + '-01';
+  if ($e('#fp-du')) { const fin = mois + '-' + String(joursDansMois(mois)).padStart(2, '0'); $e('#fp-du').value = mois + '-01'; $e('#fp-au').value = today.startsWith(mois) ? today : fin; }
+  document.body.classList.add('ep-on');
   renderEmployes();
-  $e('#ac-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  epOnglet(tab || 'resume');
 }
 
 function closeAcomptes() {
-  selEmploye = null; curAcompte = null;
+  epRendreForm(); $e('#emp-form').style.display = 'none'; curEmploye = null;
+  selEmploye = null; curAcompte = null; hsForm = null; crForm = null;
   $e('#ac-panel').style.display = 'none';
+  document.body.classList.remove('ep-on');
   renderEmployes();
+}
+
+/* ---------- PROFIL EMPLOYÉ (presque plein écran) : onglets ---------- */
+let epTab = 'resume';
+function epOnglet(t) {
+  epTab = t;
+  document.querySelectorAll('#ep-tabs [data-ept]').forEach(b => b.classList.toggle('on', b.dataset.ept === t));
+  document.querySelectorAll('#ac-panel [data-epp]').forEach(p => p.classList.toggle('on', p.dataset.epp === t));
+  if (t === 'profil' && selEmploye) {
+    const slot = $e('#ep-form-slot'), f = $e('#emp-form');
+    if (slot && f && !slot.contains(f)) slot.appendChild(f);
+    showFormEmploye(selEmploye);
+  } else if ($e('#ep-form-slot') && $e('#ep-form-slot').contains($e('#emp-form'))) { epRendreForm(); $e('#emp-form').style.display = 'none'; curEmploye = null; }
+  if (t === 'acomptes') setTimeout(() => { const m = $e('#ac-montant'); if (m && !m.value) m.focus(); }, 60);
+  if (t === 'pointage') setTimeout(() => { const r = document.getElementById('pd-' + isoE(new Date())); if (r) { r.closest('tr').classList.add('ep-today'); r.closest('tr').scrollIntoView({ block: 'center' }); } }, 60);
+  const b = $e('#ac-panel .ep-body'); if (b && t !== 'pointage') b.scrollTop = 0;
+}
+// remet le formulaire employé à sa place d'origine (sous la barre d'outils)
+function epRendreForm() { const f = $e('#emp-form'), st = $e('#emp-stats'); if (f && st && !st.nextElementSibling?.isSameNode(f)) st.after(f); }
+function epMois(d) {
+  const [y, m] = curMonth().split('-').map(Number), dt = new Date(y, m - 1 + d, 1);
+  $e('#emp-mois').value = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0');
+  loadMois();
+}
+document.addEventListener('click', ev => { const b = ev.target.closest('#ep-tabs [data-ept]'); if (b) epOnglet(b.dataset.ept); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.body.classList.contains('ep-on') && !document.querySelector('.fm-bg,#pr-bg')) closeAcomptes(); });
+$e('#ac-panel').addEventListener('click', ev => { if (ev.target.id === 'ac-panel') closeAcomptes(); });
+
+/* « Présent aujourd'hui » directement depuis la carte (heures habituelles) */
+async function epPresentAuj(id) {
+  const today = isoE(new Date()), deb = ($e('#pt-debut') && $e('#pt-debut').value) || '08:00', fin = ($e('#pt-fin') && $e('#pt-fin').value) || '19:00';
+  const r = await sb.from('pointages').upsert([{ employe_id: id, date_pointage: today, heure_debut: deb, heure_fin: fin, heures: Math.min(24, round2(hrs({ date_pointage: today, heure_debut: deb, heure_fin: fin }))), absent: false }], { onConflict: 'employe_id,date_pointage' });
+  if (r.error) { toastE('Erreur : ' + errMsgE(r.error)); return; }
+  const e = EMPLOYES.find(x => String(x.id) === String(id));
+  toastE('\u2714 ' + (e ? e.nom : '') + ' point\u00e9 pr\u00e9sent aujourd\u2019hui (' + deb + ' \u2013 ' + fin + ').');
+  await loadMois();
+}
+
+/* ---------- Cartes des employés ---------- */
+function renderCartes(list, mois) {
+  const box = $e('#emp-cards'); if (!box) return;
+  const today = isoE(new Date()), moisCourant = today.startsWith(mois);
+  // chiffres du mois (tous les employés affichés)
+  const st = $e('#emp-stats');
+  if (st) {
+    const tot = f => list.reduce((s, e) => s + f(e), 0);
+    const pres = moisCourant ? list.filter(e => POINTAGES.some(p => String(p.employe_id) === String(e.id) && p.date_pointage === today && hrs(p) > 0)).length : null;
+    st.innerHTML = '<div class="at-stat"><span>Employ\u00e9s</span><b>' + list.length + '</b>' + (pres != null ? '<small>' + pres + ' point\u00e9' + (pres > 1 ? 's' : '') + ' aujourd\u2019hui</small>' : '') + '</div>' +
+      '<div class="at-stat"><span>Paie ordinaire du mois</span><b>' + money(tot(e => paieOrdinaire(e, mois))) + '</b></div>' +
+      '<div class="at-stat"><span>Acomptes vers\u00e9s</span><b>' + money(tot(e => totalAcomptes(e.id, mois))) + '</b></div>' +
+      '<div class="at-stat"><span>Reste \u00e0 payer</span><b style="color:var(--g)">' + money(tot(e => resteSalaire(e, mois))) + '</b></div>' +
+      '<div class="at-stat"><span>H. sup \u00e0 remettre</span><b style="color:#8a5a12">' + money(tot(e => Math.max(0, soldeSup(e)))) + '</b></div>' +
+      '<div class="at-stat"><span>Cr\u00e9dits perso \u00e0 rembourser</span><b style="color:#b3261e">' + money(tot(e => Math.max(0, soldeCredit(e.id)))) + '</b></div>';
+  }
+  if (!list.length) { box.innerHTML = '<div class="card at-empty">' + (EMPLOYES.length ? 'Aucun employ\u00e9 ne correspond \u00e0 la recherche.' : 'Aucun employ\u00e9. Cliquez sur \u00ab\u00a0+ Nouvel employ\u00e9\u00a0\u00bb.') + '</div>'; return; }
+  box.innerHTML = list.map(e => {
+    const hn = heuresNormales(e, mois), hs = heuresSup(e, mois), j = joursTravailles(e.id, mois);
+    const po = paieOrdinaire(e, mois), ac = totalAcomptes(e.id, mois), rt = retenueMois(e.id, mois), reste = round2(po - ac - rt), stt = statut(reste), solde = soldeSup(e), cred = soldeCredit(e.id);
+    const pa = POINTAGES.find(p => String(p.employe_id) === String(e.id) && p.date_pointage === today);
+    const auj = !moisCourant ? '' : pa && pa.absent ? '<span class="ep-auj ko">\u2716 Absent aujourd\u2019hui</span>'
+      : pa && hrs(pa) > 0 ? '<span class="ep-auj ok">\u2714 Point\u00e9 aujourd\u2019hui' + (pa.heure_debut ? ' \u00b7 ' + String(pa.heure_debut).slice(0, 5) + ' \u2013 ' + String(pa.heure_fin || '').slice(0, 5) : '') + '</span>'
+      : '<button type="button" class="ep-auj go" onclick="epPresentAuj(\'' + e.id + '\')" title="Pointer pr\u00e9sent aujourd\u2019hui avec les heures habituelles">\u23f1 Pr\u00e9sent aujourd\u2019hui</button>';
+    const nom = ((e.nom || '') + ' ' + (e.prenom || '')).trim();
+    return '<div class="ep-card">' +
+      '<div class="ep-ch" onclick="openAcomptes(\'' + e.id + '\')"><div class="ep-av">' + escE(nom.charAt(0).toUpperCase() || '?') + '</div><div class="ep-cn"><b>' + escE(nom) + '</b><small>' + escE(e.poste || 'Employ\u00e9') + ' \u00b7 ' + money(moisIdeal(e, mois)) + ' / mois</small></div><span class="ep-st" style="color:' + stt.color + '">' + stt.txt + '</span></div>' +
+      auj +
+      '<div class="ep-cg">' +
+        '<div><span>Heures</span><b>' + fmtH(hn) + '</b><small>' + j + ' jour' + (j > 1 ? 's' : '') + (hs > 0 ? ' \u00b7 sup ' + fmtH(hs) : '') + '</small></div>' +
+        '<div><span>Paie ordinaire</span><b>' + money(po) + '</b><small>sur ' + money(moisIdeal(e, mois)) + '</small></div>' +
+        '<div><span>Acomptes</span><b>' + money(ac) + '</b>' + (rt > 0 ? '<small>+ retenue ' + money(rt) + '</small>' : '<small>&nbsp;</small>') + '</div>' +
+        '<div class="ep-reste"><span>Reste \u00e0 payer</span><b style="color:' + stt.color + '">' + money(reste) + '</b></div>' +
+        '<div><span>Cr\u00e9dit perso</span><b' + (cred > 0.004 ? ' style="color:#b3261e"' : '') + '>' + (Math.abs(cred) > 0.004 ? money(Math.abs(cred)) : '\u2014') + '</b>' + (cred < -0.004 ? '<small>trop rembours\u00e9</small>' : '') + '</div>' +
+        '<div><span>H. sup \u00e0 remettre</span><b' + (solde > 0.004 ? ' style="color:#8a5a12"' : '') + '>' + (Math.abs(solde) > 0.004 ? money(Math.abs(solde)) : '\u2014') + '</b>' + (solde < -0.004 ? '<small>avance</small>' : '') + '</div>' +
+      '</div>' +
+      '<div class="ep-ca">' +
+        '<button type="button" class="btn s p" onclick="openAcomptes(\'' + e.id + '\',\'pointage\')">\ud83d\udd52 Pointage</button>' +
+        '<button type="button" class="btn s" onclick="openAcomptes(\'' + e.id + '\',\'acomptes\')">\ud83d\udcb5 Acompte</button>' +
+        '<button type="button" class="btn s" onclick="openAcomptes(\'' + e.id + '\',\'credit\')">\ud83d\udcb3 Cr\u00e9dit</button>' +
+        '<button type="button" class="btn s" onclick="openAcomptes(\'' + e.id + '\',\'hs\')">\u23f1 H. sup</button>' +
+        '<button type="button" class="btn s" onclick="openAcomptes(\'' + e.id + '\',\'fiche\')">\ud83d\udcc4 Fiche de paie</button>' +
+        '<button type="button" class="btn s" onclick="openAcomptes(\'' + e.id + '\',\'profil\')">\u270f\ufe0f Profil</button>' +
+        '<button type="button" class="btn s ep-open" onclick="openAcomptes(\'' + e.id + '\')">Ouvrir le profil \u2192</button>' +
+      '</div></div>';
+  }).join('');
 }
 
 function renderPanel(skipGrid) {
   const panel = $e('#ac-panel');
   const emp = EMPLOYES.find(x => String(x.id) === String(selEmploye));
-  if (!emp) { panel.style.display = 'none'; return; }
-  panel.style.display = 'block';
+  if (!emp) { panel.style.display = 'none'; document.body.classList.remove('ep-on'); return; }
+  panel.style.display = 'flex'; document.body.classList.add('ep-on');
   const mois = curMonth(), taux = tauxNormal(emp, mois);
   const items = acomptesDuMois(emp.id, mois);
   const jours = joursTravailles(emp.id, mois);
@@ -357,7 +449,20 @@ function renderPanel(skipGrid) {
   const nbSem = Math.ceil(joursDansMois(mois) / 7);
   const nbAbs = joursAbsents(emp.id, mois + '-01', mois + '-' + String(joursDansMois(mois)).padStart(2, '0')).length;
 
-  $e('#ac-title').textContent = 'Pointage et acomptes \u2014 ' + emp.nom + ' ' + (emp.prenom || '') + ' (' + mois.split('-').reverse().join('/') + ')';
+  $e('#ac-title').textContent = (emp.nom + ' ' + (emp.prenom || '')).trim();
+  if ($e('#ep-av')) {
+    $e('#ep-av').textContent = (emp.nom || '?').trim().charAt(0).toUpperCase();
+    $e('#ep-sub').textContent = [emp.poste, money(moisIdeal(emp, mois)) + ' / mois', money(taux) + ' / h', 'fin normale ' + finNormale(emp)].filter(Boolean).join(' \u00b7 ');
+    const MO = ['janvier', 'f\u00e9vrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'ao\u00fbt', 'septembre', 'octobre', 'novembre', 'd\u00e9cembre'], [yy, mm] = mois.split('-').map(Number);
+    $e('#ep-mois-l').textContent = MO[mm - 1] + ' ' + yy;
+    const rest = round2(paieOrdinaire(emp, mois) - totalAcomptes(emp.id, mois) - retenueMois(emp.id, mois)), stt = statut(rest), sl = soldeSup(emp), cr = soldeCredit(emp.id);
+    $e('#ep-kpis').innerHTML = '<div><span>Heures du mois</span><b>' + fmtH(heuresNormales(emp, mois)) + '</b><small>' + jours + ' jour' + (jours > 1 ? 's' : '') + ' \u00b7 sup ' + (heuresSup(emp, mois) > 0 ? fmtH(heuresSup(emp, mois)) : '\u2014') + '</small></div>' +
+      '<div><span>Paie ordinaire</span><b>' + money(paieOrdinaire(emp, mois)) + '</b><small>sur ' + money(moisIdeal(emp, mois)) + ' (' + fmtH(heuresPrevues(emp, mois)) + ' pr\u00e9vues)</small></div>' +
+      '<div><span>Acomptes</span><b>' + money(totalAcomptes(emp.id, mois)) + '</b>' + (retenueMois(emp.id, mois) > 0 ? '<small>+ retenue cr\u00e9dit ' + money(retenueMois(emp.id, mois)) + '</small>' : '') + '</div>' +
+      '<div class="ep-k1"><span>Reste \u00e0 payer</span><b style="color:' + stt.color + '">' + money(rest) + '</b><small>' + stt.txt + '</small></div>' +
+      '<div><span>Cr\u00e9dit perso</span><b' + (cr > 0.004 ? ' style="color:#b3261e"' : '') + '>' + money(Math.abs(cr)) + '</b><small>' + (cr > 0.004 ? '\u00e0 rembourser' : cr < -0.004 ? 'trop rembours\u00e9' : 'aucun') + '</small></div>' +
+      '<div><span>H. sup \u00e0 remettre</span><b style="color:#8a5a12">' + money(Math.abs(sl)) + '</b><small>' + (sl < -0.004 ? 'avance' : 'mises de c\u00f4t\u00e9') + '</small></div>';
+  }
 
   const hn = heuresNormales(emp, mois), hs = heuresSup(emp, mois);
   let resume =
