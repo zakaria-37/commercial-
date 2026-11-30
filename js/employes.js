@@ -85,7 +85,7 @@ function hrs(p) {
    donne exactement ce salaire ; un mois incomplet est payé au prorata des heures normales travaillées.
    Le taux horaire du mois = salaire mensuel ÷ heures prévues du mois. Sans salaire mensuel : taux horaire saisi. */
 function heuresParJour(emp) {
-  const deb = toMin(($e('#pt-debut') && $e('#pt-debut').value) || '08:00'), fin = toMin(finNormale(emp));
+  const deb = toMin(debutNormal(emp)), fin = toMin(finNormale(emp));
   return Math.max(0, fin - deb - Math.max(0, Math.min(fin, PAUSE_FIN) - Math.max(deb, PAUSE_DEB))) / 60;
 }
 function heuresPrevues(emp, mois) {
@@ -103,6 +103,8 @@ function tauxNormal(emp, mois) {
 }
 function tauxSup(emp) { return Number(emp.taux_heure_sup) > 0 ? Number(emp.taux_heure_sup) : Number(emp.taux_horaire || 0); }
 function finNormale(emp) { return String(emp.heure_fin_normale || '19:00').slice(0, 5); }
+/* Début de journée habituel PROPRE à chaque employé (ex : 10:00 pour une journée 10h – 17h) */
+function debutNormal(emp) { return String((emp && emp.heure_debut_normale) || '08:00').slice(0, 5); }
 function detail(p, emp) {
   if (p.heure_debut && p.heure_fin) {
     const deb = toMin(p.heure_debut), fin = toMin(p.heure_fin), lim = toMin(finNormale(emp));
@@ -257,6 +259,7 @@ function showFormEmploye(id) {
   lienSalaire();
   $e('#emp-taux-sup').value  = emp ? (emp.taux_heure_sup || '') : '';
   $e('#emp-fin-normale').value = emp ? (String(emp.heure_fin_normale || '19:00').slice(0, 5)) : '19:00';
+  if ($e('#emp-debut-normal')) $e('#emp-debut-normal').value = emp ? debutNormal(emp) : '08:00';
   $e('#emp-notes').value     = emp ? (emp.notes || '') : '';
   $e('#emp-form').style.display = 'block';
   $e('#emp-nom').focus();
@@ -272,14 +275,14 @@ function hideFormEmploye() {
 function cancelFormEmploye() { hideFormEmploye(); }
 
 /* Formulaire : « Paie du mois idéal » et « Taux horaire » sont liés (l'un calcule l'autre avec les heures prévues du mois affiché) */
-function hpForm() { return heuresPrevues({ heure_fin_normale: $e('#emp-fin-normale').value || '19:00' }, curMonth()); }
+function hpForm() { return heuresPrevues({ heure_debut_normale: ($e('#emp-debut-normal') && $e('#emp-debut-normal').value) || '08:00', heure_fin_normale: $e('#emp-fin-normale').value || '19:00' }, curMonth()); }
 function lienSalaire(src) {
   const hp = hpForm(), sal = $e('#emp-salaire'), tx = $e('#emp-taux'), h = $e('#emp-sal-hint'); if (!sal || !tx) return;
   if (src === 'sal' && hp > 0) tx.value = sal.value ? round2(parseFloat(sal.value) / hp) : '';
   if (src === 'taux') sal.value = tx.value ? round2(parseFloat(tx.value) * hp) : '';
   if (h) h.textContent = 'Mois de ' + curMonth().split('-').reverse().join('/') + ' : ' + fmtH(hp) + ' prévues (tous les jours ouvrés, journée complète). Le salaire du mois idéal est payé en entier pour un mois complet, au prorata sinon.';
 }
-['emp-salaire', 'emp-taux', 'emp-fin-normale'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', () => lienSalaire(id === 'emp-salaire' ? 'sal' : id === 'emp-taux' ? 'taux' : 'sal')); });
+['emp-salaire', 'emp-taux', 'emp-fin-normale', 'emp-debut-normal'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', () => lienSalaire(id === 'emp-salaire' ? 'sal' : id === 'emp-taux' ? 'taux' : 'sal')); });
 
 /* ---------- Sauvegarde employé ---------- */
 async function saveEmploye() {
@@ -290,14 +293,16 @@ async function saveEmploye() {
   let taux = parseFloat($e('#emp-taux').value) || 0;
   const tauxS = parseFloat($e('#emp-taux-sup').value) || 0;   // 0 = utiliser le taux normal (colonne NOT NULL)
   const finNorm = $e('#emp-fin-normale').value || '19:00';
+  const debNorm = ($e('#emp-debut-normal') && $e('#emp-debut-normal').value) || '08:00';
+  if (toMin(finNorm) <= toMin(debNorm)) { toastE('La fin de journée doit être après le début.'); return; }
   const notes = $e('#emp-notes').value.trim();
 
   if (!nom) { toastE('Le nom est obligatoire.'); return; }
   // salaire du mois idéal : l'employé est payé au mois ; le taux enregistré est celui du mois affiché (il sert aux heures sup si leur taux est vide)
-  if (salaire > 0) { const hp = heuresPrevues({ heure_fin_normale: finNorm }, curMonth()); if (hp > 0) taux = round2(salaire / hp); }
+  if (salaire > 0) { const hp = heuresPrevues({ heure_debut_normale: debNorm, heure_fin_normale: finNorm }, curMonth()); if (hp > 0) taux = round2(salaire / hp); }
   if (taux <= 0) { toastE('Indiquez un taux horaire ou un salaire mensuel.'); return; }
 
-  const payload = { nom, prenom, poste, salaire_mensuel: salaire, taux_horaire: taux, taux_heure_sup: tauxS, heure_fin_normale: finNorm, notes };
+  const payload = { nom, prenom, poste, salaire_mensuel: salaire, taux_horaire: taux, taux_heure_sup: tauxS, heure_fin_normale: finNorm, heure_debut_normale: debNorm, notes };
 
   let res;
   if (curEmploye) {
@@ -339,6 +344,8 @@ function openAcomptes(id, tab) {
   const mois = curMonth(), today = isoE(new Date());
   $e('#ac-date').value = today.startsWith(mois) ? today : mois + '-01';
   if ($e('#fp-du')) { const fin = mois + '-' + String(joursDansMois(mois)).padStart(2, '0'); $e('#fp-du').value = mois + '-01'; $e('#fp-au').value = today.startsWith(mois) ? today : fin; }
+  const em = EMPLOYES.find(x => String(x.id) === String(id));
+  if (em && $e('#pt-debut')) { $e('#pt-debut').value = debutNormal(em); $e('#pt-fin').value = finNormale(em); }
   document.body.classList.add('ep-on');
   renderEmployes();
   epOnglet(tab || 'resume');
@@ -380,7 +387,8 @@ $e('#ac-panel').addEventListener('click', ev => { if (ev.target.id === 'ac-panel
 
 /* « Présent aujourd'hui » directement depuis la carte (heures habituelles) */
 async function epPresentAuj(id) {
-  const today = isoE(new Date()), deb = ($e('#pt-debut') && $e('#pt-debut').value) || '08:00', fin = ($e('#pt-fin') && $e('#pt-fin').value) || '19:00';
+  const em = EMPLOYES.find(x => String(x.id) === String(id)) || {};
+  const today = isoE(new Date()), deb = debutNormal(em), fin = finNormale(em);
   const r = await sb.from('pointages').upsert([{ employe_id: id, date_pointage: today, heure_debut: deb, heure_fin: fin, heures: Math.min(24, round2(hrs({ date_pointage: today, heure_debut: deb, heure_fin: fin }))), absent: false }], { onConflict: 'employe_id,date_pointage' });
   if (r.error) { toastE('Erreur : ' + errMsgE(r.error)); return; }
   const e = EMPLOYES.find(x => String(x.id) === String(id));
@@ -452,7 +460,7 @@ function renderPanel(skipGrid) {
   $e('#ac-title').textContent = (emp.nom + ' ' + (emp.prenom || '')).trim();
   if ($e('#ep-av')) {
     $e('#ep-av').textContent = (emp.nom || '?').trim().charAt(0).toUpperCase();
-    $e('#ep-sub').textContent = [emp.poste, money(moisIdeal(emp, mois)) + ' / mois', money(taux) + ' / h', 'fin normale ' + finNormale(emp)].filter(Boolean).join(' \u00b7 ');
+    $e('#ep-sub').textContent = [emp.poste, money(moisIdeal(emp, mois)) + ' / mois', money(taux) + ' / h', 'journée ' + debutNormal(emp) + ' \u2013 ' + finNormale(emp) + ' (' + fmtH(heuresParJour(emp)) + ')'].filter(Boolean).join(' \u00b7 ');
     const MO = ['janvier', 'f\u00e9vrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'ao\u00fbt', 'septembre', 'octobre', 'novembre', 'd\u00e9cembre'], [yy, mm] = mois.split('-').map(Number);
     $e('#ep-mois-l').textContent = MO[mm - 1] + ' ' + yy;
     const rest = round2(paieOrdinaire(emp, mois) - totalAcomptes(emp.id, mois) - retenueMois(emp.id, mois)), stt = statut(rest), sl = soldeSup(emp), cr = soldeCredit(emp.id);
