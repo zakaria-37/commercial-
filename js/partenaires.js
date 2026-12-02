@@ -309,7 +309,7 @@
         if ((m.type !== 'livraison' && m.type !== 'retour') || !ok(m.date_mvt)) return;
         const p = prods.get(String(m.produit_id)), k = cle(m, 'client_nom', 'Client');
         const n = -(Number(m.quantite) || 0), pv = m.prix_vente != null ? Number(m.prix_vente) : (p ? Number(p.prix_vente) || 0 : 0);
-        ops.push({ sens: 'vente', date: String(m.date_mvt || ''), key: k.key, id: k.id, nom: k.nom || 'Client non indiqué', libelle: (p ? p.nom : 'Produit') + (m.type === 'retour' ? ' (retour)' : ''), qte: num(Math.abs(n)) + ' pc', montant: n * pv, ref: m.reference || '', sansPrix: !(pv > 0) });
+        ops.push({ sens: 'vente', date: String(m.date_mvt || ''), key: k.key, id: k.id, nom: k.nom || 'Client non indiqué', libelle: (p ? p.nom : 'Produit') + (m.type === 'retour' ? ' (retour)' : ''), qte: num(Math.abs(n)) + ' pc', montant: n * pv, ref: m.reference || '', sansPrix: !(pv > 0), t: m.created_at || '' });
       });
     }
     // Remise et TVA d'un bon ou d'une facture : les livraisons (ou réceptions) sont comptées ligne par ligne,

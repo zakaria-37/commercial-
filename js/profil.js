@@ -83,13 +83,13 @@
     const cl = sens === 'client', L = [];
     // une ligne par modèle : nom du modèle, quantité, prix d'une unité, prix total
     (cl ? P.ventes : P.achats).forEach(o => { const n = o.nb != null ? o.nb : o.qte ? parseFloat(String(o.qte).replace(/[^\d,.-]/g, '').replace(',', '.')) || 0 : 0;
-      L.push({ d: o.date, op: String(o.libelle).replace(/ \((BR|BL)-[^)]*\)$/, ''), qte: o.qte || '', pu: o.pu != null ? o.pu : n ? Math.abs(o.montant) / n : null, ref: o.ref || '', debit: o.montant > 0 ? o.montant : 0, credit: o.montant < 0 ? -o.montant : 0 }); });
-    P.pays.filter(p => p.sens === (cl ? 'report_client' : 'report_fournisseur')).forEach(p => L.push({ d: p.date_paiement, op: 'Solde de départ', ref: p.reference || '', debit: Number(p.montant), credit: 0 }));
-    P.pays.filter(p => p.sens === (cl ? 'encaissement' : 'reglement')).forEach(p => L.push({ d: p.date_paiement, op: (cl ? 'Versement reçu' : 'Versement fait') + ' (' + (MODES[p.mode] || p.mode || '') + ')' + (p.note ? ' · ' + p.note : ''), ref: p.reference || '', debit: 0, credit: Number(p.montant) }));
+      L.push({ d: o.date, op: String(o.libelle).replace(/ \((BR|BL)-[^)]*\)$/, ''), qte: o.qte || '', pu: o.pu != null ? o.pu : n ? Math.abs(o.montant) / n : null, ref: o.ref || '', t: o.t || '', debit: o.montant > 0 ? o.montant : 0, credit: o.montant < 0 ? -o.montant : 0 }); });
+    P.pays.filter(p => p.sens === (cl ? 'report_client' : 'report_fournisseur')).forEach(p => L.push({ d: p.date_paiement, op: 'Solde de départ', ref: p.reference || '', t: p.created_at || '', debit: Number(p.montant), credit: 0 }));
+    P.pays.filter(p => p.sens === (cl ? 'encaissement' : 'reglement')).forEach(p => L.push({ d: p.date_paiement, op: (cl ? 'Versement reçu' : 'Versement fait') + ' (' + (MODES[p.mode] || p.mode || '') + ')' + (p.note ? ' · ' + p.note : ''), ref: p.reference || '', t: p.created_at || '', debit: 0, credit: Number(p.montant) }));
     // crédits (prêts) dans le compte principal : le solde = position globale après chaque opération
     if (avecCredits(sens)) CR.forEach(o => { const k = NAT[o.nature] || [o.nature, 0], m = Number(o.montant || 0), plus = cl ? k[1] > 0 : k[1] < 0;   // plus = augmente le solde de ce compte
-      L.push({ d: o.date_op, op: '💳 ' + k[0] + (o.note ? ' · ' + o.note : ''), ref: o.reference || '', cred: true, debit: plus ? m : 0, credit: plus ? 0 : m }); });
-    L.sort((a, b) => String(a.d).localeCompare(String(b.d)) || (b.debit - a.debit));
+      L.push({ d: o.date_op, op: '💳 ' + k[0] + (o.note ? ' · ' + o.note : ''), ref: o.reference || '', t: o.created_at || '', cred: true, debit: plus ? m : 0, credit: plus ? 0 : m }); });
+    L.sort((a, b) => String(a.d).slice(0, 10).localeCompare(String(b.d).slice(0, 10)) || (a.t && b.t ? String(a.t).localeCompare(String(b.t)) : 0) || (b.debit - a.debit));
     let s = 0; L.forEach(x => { s = r2(s + x.debit - x.credit); x.solde = s; });
     return L;
   }
