@@ -31,7 +31,7 @@
     productions: { prix_facon: 0, quantite_lancee: 0, statut: 'En cours', notes: '', date_reception_reelle: null, delai_jours: null, produit_id: null },
     commandes: { contact_id: null, commande_numero: null, quantite_commandee: 0, quantite_recue: 0, date_reception_prevue: null,
                  statut: 'En attente', notes: '', prix_unitaire: 0, cout_unitaire: 0 },
-    employes: { prenom: '', poste: '', salaire_mensuel: 0, taux_horaire: 0, taux_heure_sup: 0, heure_fin_normale: '19:00', heure_debut_normale: '08:00', notes: '' },
+    employes: { prenom: '', poste: '', salaire_mensuel: 0, taux_horaire: 0, taux_heure_sup: 0, heure_fin_normale: '19:00', heure_debut_normale: '08:00', salaires_hist: [], notes: '' },
     acomptes: { montant: 0, note: '' },
     pointages: { heures: 0, heure_debut: null, heure_fin: null, absent: false },
     charges: { montant: 0, employe_id: null, employe_nom: '', note: '' },

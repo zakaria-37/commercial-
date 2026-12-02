@@ -94,12 +94,20 @@ function heuresPrevues(emp, mois) {
   return j * heuresParJour(emp);
 }
 const estMensuel = emp => Number(emp && emp.salaire_mensuel) > 0;
+/* HISTORIQUE DES SALAIRES : salaires_hist = [{ du: 'AAAA-MM', s: salaire }] → le salaire d'un mois est celui en vigueur ce mois-là.
+   Une augmentation enregistrée pour décembre ne change pas la paie de novembre. Sans historique : salaire_mensuel. */
+function histSal(emp) { return (Array.isArray(emp && emp.salaires_hist) ? emp.salaires_hist : []).filter(h => h && h.du && Number(h.s) > 0).slice().sort((a, b) => String(a.du).localeCompare(String(b.du))); }
+function salaireDe(emp, mois) {
+  const m = String(mois || isoE(new Date())).slice(0, 7), H = histSal(emp);
+  let v = null; H.forEach(h => { if (String(h.du) <= m) v = Number(h.s); });
+  return v != null ? v : Number(emp && emp.salaire_mensuel) || 0;
+}
 /* Paie du mois idéal = paie d'un mois complet (tous les jours ouvrés, journée entière) : salaire mensuel, ou taux horaire × heures prévues du mois */
-function moisIdeal(emp, mois) { return estMensuel(emp) ? Number(emp.salaire_mensuel) : round2(Number(emp.taux_horaire || 0) * heuresPrevues(emp, mois)); }
+function moisIdeal(emp, mois) { return estMensuel(emp) ? salaireDe(emp, mois) : round2(Number(emp.taux_horaire || 0) * heuresPrevues(emp, mois)); }
 function tauxNormal(emp, mois) {
   if (!estMensuel(emp)) return Number(emp.taux_horaire || 0);
   const hp = heuresPrevues(emp, String(mois || isoE(new Date())).slice(0, 7));
-  return hp > 0 ? Number(emp.salaire_mensuel) / hp : Number(emp.taux_horaire || 0);
+  return hp > 0 ? salaireDe(emp, mois) / hp : Number(emp.taux_horaire || 0);
 }
 function tauxSup(emp) { return Number(emp.taux_heure_sup) > 0 ? Number(emp.taux_heure_sup) : Number(emp.taux_horaire || 0); }
 function finNormale(emp) { return String(emp.heure_fin_normale || '19:00').slice(0, 5); }
@@ -256,6 +264,8 @@ function showFormEmploye(id) {
   $e('#emp-poste').value     = emp ? (emp.poste || '') : '';
   $e('#emp-taux').value      = emp ? (emp.taux_horaire || '') : '';
   if ($e('#emp-salaire')) $e('#emp-salaire').value = emp ? (moisIdeal(emp, curMonth()) || '') : '';
+  if ($e('#emp-sal-hist')) { const H = emp ? histSal(emp) : [], MO = m => m === '2000-01' ? 'avant' : m.split('-').reverse().join('/');
+    $e('#emp-sal-hist').innerHTML = emp ? 'Un nouveau salaire s\u2019applique <b>\u00e0 partir du mois affich\u00e9 (' + curMonth().split('-').reverse().join('/') + ')</b> ; les mois pr\u00e9c\u00e9dents gardent l\u2019ancien salaire.' + (H.length > 1 ? ' Historique : ' + H.map(h => (h.du === '2000-01' ? 'avant' : '\u00e0 partir de ' + MO(h.du)) + ' ' + money(h.s)).join(' \u2192 ') : '') : ''; }
   lienSalaire();
   $e('#emp-taux-sup').value  = emp ? (emp.taux_heure_sup || '') : '';
   $e('#emp-fin-normale').value = emp ? (String(emp.heure_fin_normale || '19:00').slice(0, 5)) : '19:00';
@@ -303,6 +313,16 @@ async function saveEmploye() {
   if (taux <= 0) { toastE('Indiquez un taux horaire ou un salaire mensuel.'); return; }
 
   const payload = { nom, prenom, poste, salaire_mensuel: salaire, taux_horaire: taux, taux_heure_sup: tauxS, heure_fin_normale: finNorm, heure_debut_normale: debNorm, notes };
+  // salaire changé : il s'applique À PARTIR du mois affiché, les mois d'avant gardent l'ancien salaire
+  const ancien = curEmploye ? EMPLOYES.find(x => String(x.id) === String(curEmploye)) : null, moisA = curMonth();
+  if (ancien && salaire > 0 && Math.abs(salaireDe(ancien, moisA) - salaire) > 0.004) {
+    let H = histSal(ancien);
+    if (!H.length && Number(ancien.salaire_mensuel) > 0) H = [{ du: '2000-01', s: Number(ancien.salaire_mensuel) }];
+    H = H.filter(h => String(h.du) < moisA).concat([{ du: moisA, s: salaire }]);
+    payload.salaires_hist = H;
+    // le salaire « actuel » reste le dernier de l'historique (utile si on modifie un mois passé)
+    payload.salaire_mensuel = salaire;
+  }
 
   let res;
   if (curEmploye) {
