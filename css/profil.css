@@ -21,3 +21,6 @@ body.pr-open{overflow:hidden}
 .pr-net{border:2px solid #000}
 #pr-box td.n,#pr-box th.n{white-space:nowrap}
 .pr-cr-n{font-size:12px;font-weight:500;color:#8a7f84}
+.pr-per{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--bd,#e8dfe2);border-radius:12px;background:var(--nb,#f6f2f3)}
+.pr-per label{display:flex;align-items:center;gap:6px;font-weight:600}.pr-per small{color:var(--mut)}
+.pr-rep td{background:#fff8e6}

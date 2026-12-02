@@ -21,7 +21,17 @@
   const TDOC = { facture: 'Facture', bon_livraison: 'Bon de livraison', bon_reception: 'Bon de réception', devis: 'Devis', bon_commande: 'Bon de commande' };
   const NAT = { pret_donne: ['Prêt donné', 1], remb_recu: ['Remboursement reçu', -1], pret_recu: ['Prêt reçu', -1], remb_fait: ['Remboursement fait', 1] };
 
-  let cur = null, onglet = 'releve', CR = [], P = null;
+  let cur = null, onglet = 'releve', CR = [], P = null, perDu = '', perAu = '';
+  /* Période du relevé : les opérations avant « Du » sont regroupées en « Solde reporté » (le solde reste le vrai solde) */
+  function periode(L) {
+    if (!perDu && !perAu) return L;
+    const avant = perDu ? L.filter(x => String(x.d).slice(0, 10) < perDu) : [];
+    const out = L.filter(x => (!perDu || String(x.d).slice(0, 10) >= perDu) && (!perAu || String(x.d).slice(0, 10) <= perAu));
+    if (perDu) { const s0 = avant.length ? avant[avant.length - 1].solde : 0; out.unshift({ d: perDu, op: 'Solde reporté au ' + fd(perDu) + ' (' + avant.length + ' opération' + (avant.length > 1 ? 's' : '') + ' avant)', ref: '', debit: 0, credit: 0, solde: s0, report: true }); }
+    return out;
+  }
+  const dansPer = d => (!perDu || String(d).slice(0, 10) >= perDu) && (!perAu || String(d).slice(0, 10) <= perAu);
+  const txtPer = () => perDu || perAu ? (perDu && perAu ? 'du ' + fd(perDu) + ' au ' + fd(perAu) : perDu ? 'depuis le ' + fd(perDu) : "jusqu'au " + fd(perAu)) : '';
 
   /* Bénéfice avec un client : pour chaque pièce livrée (moins les retours) : prix de vente − coût de la pièce
      (prix d'achat ou de fabrication actuel), puis moins les remises des bons et factures. */
@@ -161,10 +171,12 @@
     h += '<div class="at-tabs pr-tabs">' + T.map(t => '<button type="button" data-prt="' + t[0] + '" class="' + (onglet === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div><div class="pr-body">';
     const table = (head, rows, vide) => rows.length ? '<div class="tw"><table class="iv-tbl"><thead><tr>' + head.map(x => '<th' + (/^n:/.test(x) ? ' class="n"' : '') + '>' + x.replace(/^n:/, '') + '</th>').join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' : '<div class="iv-empty">' + vide + '</div>';
     if (onglet === 'releve') {
+      h += '<div class="pr-per"><b>Période</b><label>Du <input type="date" id="pr-du" value="' + esc(perDu) + '"></label><label>Au <input type="date" id="pr-au" value="' + esc(perAu) + '"></label>' +
+        (perDu || perAu ? '<button type="button" class="btn s" data-pr="tout">Tout afficher</button><small>Relevé ' + esc(txtPer()) + ' · le bouton « Relevé PDF » imprime cette période</small>' : '<small>Choisissez une date pour un relevé à partir de ce jour (avec le solde reporté)</small>') + '</div>';
       [P.client ? 'client' : null, P.four ? 'fournisseur' : null].filter(Boolean).forEach(s => {
-        const L = releve(s), cl = s === 'client';
+        const L = periode(releve(s)), cl = s === 'client';
         h += '<h3>' + (cl ? 'Compte client' : 'Compte fournisseur') + (avecCredits(s) ? ' <small class="pr-cr-n">— crédits (prêts) inclus : le solde est la position globale</small>' : '') + '</h3>' + table(['Date', (cl ? 'Modèle' : 'Produit') + ' / opération', 'n:Quantité', 'n:Prix unité', 'n:Prix total', 'n:' + (cl ? 'Versé' : 'Payé'), 'n:Solde'],
-          L.map(x => '<tr><td>' + fd(x.d) + '</td><td>' + (x.qte ? '<b>' + esc(x.op) + '</b>' : esc(x.op)) + '</td><td class="n">' + esc(x.qte || '') + '</td><td class="n">' + (x.pu != null ? money(x.pu) : '') + '</td><td class="n">' + (x.debit ? money(x.debit) : x.qte && x.credit ? '− ' + money(x.credit) : '') + '</td><td class="n">' + (x.credit && !x.qte ? '<span class="' + (x.cred ? 'pr-moins' : 'py-av') + '">' + money(x.credit) + '</span>' : '') + '</td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>'), 'Aucune opération.');
+          L.map(x => x.report ? '<tr class="pr-rep"><td>' + fd(x.d) + '</td><td colspan="5"><i>' + esc(x.op) + '</i></td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>' : '<tr><td>' + fd(x.d) + '</td><td>' + (x.qte ? '<b>' + esc(x.op) + '</b>' : esc(x.op)) + '</td><td class="n">' + esc(x.qte || '') + '</td><td class="n">' + (x.pu != null ? money(x.pu) : '') + '</td><td class="n">' + (x.debit ? money(x.debit) : x.qte && x.credit ? '− ' + money(x.credit) : '') + '</td><td class="n">' + (x.credit && !x.qte ? '<span class="' + (x.cred ? 'pr-moins' : 'py-av') + '">' + money(x.credit) + '</span>' : '') + '</td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>'), 'Aucune opération.');
       });
       if (!P.client && !P.four) h += '<div class="iv-empty">Aucune vente ni achat pour ce contact.</div>';
     }
@@ -201,6 +213,7 @@
   function fermer() { const bg = $('#pr-bg'); if (bg) bg.remove(); document.body.classList.remove('pr-open'); cur = null; }
 
   async function ouvrir(id, tab) {
+    if (cur !== id) { perDu = ''; perAu = ''; }
     cur = id; onglet = tab || 'releve';
     P = await charger(id); if (!P) { say('Contact introuvable.'); return; }
     afficher();
@@ -225,6 +238,7 @@
     if (typeof LOGO_PDF !== 'undefined' && LOGO_PDF) doc.addImage(LOGO_PDF, 'PNG', M, 9, 20, 20);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(16); T('RELEVE DE COMPTE', W - M, 16, { align: 'right' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); T('Edite le ' + fd(new Date().toISOString()), W - M, 22, { align: 'right' });
+    if (txtPer()) { doc.setFont('helvetica', 'bold'); T('Periode : ' + txtPer(), W - M, 27, { align: 'right' }); doc.setFont('helvetica', 'normal'); }
     // coordonnées
     doc.setFont('helvetica', 'bold'); doc.setFontSize(12); T(lbl(c), M, 38);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
@@ -266,7 +280,7 @@
 
     // 2. relevé du compte client / fournisseur
     [P.client ? 'client' : null, P.four ? 'fournisseur' : null].filter(Boolean).forEach(s => {
-      const L = releve(s), cl = s === 'client';
+      const L = periode(releve(s)), cl = s === 'client';
       titre((cl ? 'Compte client - detail' : 'Compte fournisseur - detail') + (avecCredits(s) ? ' (credits inclus)' : ''));
       doc.autoTable({ startY: y + 1, margin: { left: M, right: M }, head: [['Date', 'Modele / operation', 'Qte', 'Prix unite', 'Prix total', cl ? 'Verse' : 'Paye', 'Solde'].map(pdfT)],
         body: (L.length ? L.map(x => [fd(x.d), x.op.replace('💳 ', '') + (x.ref && !/Versement/.test(x.op) ? ' (' + x.ref + ')' : ''), x.qte || '', x.pu != null ? money(x.pu) : '', x.debit ? money(x.debit) : x.qte && x.credit ? '- ' + money(x.credit) : '', x.credit && !x.qte ? money(x.credit) : '', money(x.solde)]) : [['', 'Aucune operation', '', '', '', '', '']]).map(r => r.map(pdfT)), theme: 'grid',
@@ -293,11 +307,11 @@
     }
 
     // 4. documents
-    if (P.docs.length && window.CommerceAPI) {
+    if (P.docs.some(d => dansPer(d.date_doc)) && window.CommerceAPI) {
       titre('Documents (factures, bons, devis)');
       doc.autoTable({ startY: y + 1, margin: { left: M, right: M }, theme: 'grid', styles: { fontSize: 8.5, cellPadding: 2 }, headStyles: tete,
         head: [['Date', 'Document', 'N°', 'Paiement', 'Total TTC', 'Etat'].map(pdfT)],
-        body: P.docs.slice().sort((a, b) => String(a.date_doc).localeCompare(String(b.date_doc))).map(d => {
+        body: P.docs.filter(d => dansPer(d.date_doc)).sort((a, b) => String(a.date_doc).localeCompare(String(b.date_doc))).map(d => {
           const t = CommerceAPI.totaux(d, CommerceAPI.lignesDe(d.id)).ttc, e = ['facture', 'bon_livraison', 'bon_reception'].includes(d.type) && CommerceAPI.etatFacture ? CommerceAPI.etatFacture(d) : null;
           return [fd(d.date_doc), TDOC[d.type] || d.type, d.numero || '', d.paiement === 'cash' ? 'Comptant' : d.paiement === 'terme' ? 'A terme' : (d.paiement || ''), money(t), d.statut === 'annulee' ? 'Annule' : e ? e.l : (d.statut || '')].map(pdfT);
         }), columnStyles: { 4: { halign: 'right' } } });
@@ -308,7 +322,7 @@
     if (B) { if (y > H - 30) { doc.addPage(); y = 20; } doc.setFont('helvetica', 'bold'); doc.setFontSize(12); T('POSITION GLOBALE : ' + sg(B.net) + (B.net > 0 ? ' (du a MARIA BAG)' : B.net < 0 ? ' (du par MARIA BAG)' : ' (tout est solde)'), W - M, y + 2, { align: 'right' }); }
     const n = doc.getNumberOfPages();
     for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120); T('MARIA BAG - Releve de ' + lbl(c) + ' - page ' + i + ' / ' + n, W / 2, H - 8, { align: 'center' }); }
-    doc.save('releve-' + String(lbl(c)).replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40) + '.pdf');
+    doc.save('releve-' + String(lbl(c)).replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40) + (perDu ? '-depuis-' + perDu : '') + '.pdf');
   }
 
   document.addEventListener('click', async e => {
@@ -319,11 +333,13 @@
     const a = b.dataset.pr;
     if (a === 'close') return fermer();
     if (a === 'pdf') return relevePdf();
+    if (a === 'tout') { perDu = ''; perAu = ''; afficher(); return; }
     if (a === 'regler') { b.disabled = true; try { await regler(b.dataset.sens); } finally { b.disabled = false; } return; }
     if (a === 'edit') { const id = cur; fermer(); if (typeof edit === 'function') edit(id); return; }
     if (a === 'vers' || a === 'cred') { fermer(); if (typeof show === 'function') show('commerce'); setTimeout(() => { const tb = document.querySelector('#cm-tabs [data-t="' + (a === 'vers' ? 'versements' : 'credits') + '"]'); if (tb) tb.click(); }, 150); return; }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#pr-bg')) fermer(); });
+  document.addEventListener('change', e => { if (e.target.id === 'pr-du' || e.target.id === 'pr-au') { if (e.target.id === 'pr-du') perDu = e.target.value; else perAu = e.target.value; afficher(); } });
 
   window.ouvrirProfil = ouvrir;
 })();
