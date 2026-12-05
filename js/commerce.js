@@ -664,6 +664,17 @@
   /* ---------- PDF professionnel des bons (livraison, réception) et de la facture d'un bon ----------
      En-tête avec logo et coordonnées, cadre titre (n°, date), cadres client / détails, tableau à lignes alternées,
      total des pièces, totaux, montant en lettres, état du paiement, signatures, pied de page légal et pagination. */
+  /* Ancien solde du client AVANT ce bon (ventes − versements − sans ce bon et sans ce qui est venu après) */
+  function ancienSolde(d) {
+    if (!d.contact_id || !window.PayAPI) return 0;
+    const x = PayAPI.soldes('client').find(s => String(s.id) === String(d.contact_id)); if (!x) return 0;
+    const jour = String(d.date_doc || '').slice(0, 10), cree = d.created_at || '';
+    const avant = (dt, t) => { dt = String(dt || '').slice(0, 10); return dt < jour || (dt === jour && (!cree || !t || String(t) < String(cree))); };
+    const ventes = x.ops.filter(o => String(o.ref || '') !== String(d.numero) && avant(o.date, o.t)).reduce((a, o) => a + o.montant, 0);
+    const vers = x.pays.filter(p => p.sens === 'encaissement' && String(p.document_id || '') !== String(d.id || '-') && String(p.reference || '') !== String(d.numero) && avant(p.date_paiement, p.created_at)).reduce((a, p) => a + Number(p.montant), 0);
+    const rep = x.pays.filter(p => p.sens === 'report_client' && avant(p.date_paiement, p.created_at)).reduce((a, p) => a + Number(p.montant), 0);
+    return r2(rep + ventes - vers);
+  }
   function pdfBon(asFacture) {
     if (!(window.jspdf && window.jspdf.jsPDF)) { say('Bibliothèque PDF non chargée.'); return; }
     lireEntete();
@@ -717,6 +728,16 @@
     doc.setFillColor(...N); doc.roundedRect(tx, ty, tw, 10, 1.5, 1.5, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
     doc.text(T(Number(d.tva_taux) ? 'TOTAL TTC' : 'TOTAL'), tx + 3, ty + 6.6); doc.text(T(m2(t.ttc) + ' DA'), tx + tw - 3, ty + 6.6, { align: 'right' }); ty += 13;
     if (d.id) { const p = payeDoc(d); if (p > 0 || d.paiement !== 'cash') { const reste = Math.max(0, r2(t.ttc - p)); ligT(br ? 'Déjà réglé' : 'Déjà payé', m2(p) + ' DA'); doc.setFont('helvetica', 'bold'); ligT('Reste à payer', m2(reste) + ' DA'); } }
+    // bon de livraison : situation du compte du client (ancien solde + ce bon = total dû)
+    if (d.type === 'bon_livraison' && !asF) {
+      const anc = ancienSolde(d), resteBon = r2(t.ttc - (d.id ? payeDoc(d) : 0)), total = r2(anc + resteBon);
+      ty += 2; doc.setDrawColor(...ROSE); doc.setLineWidth(0.4); doc.setFillColor(...FOND); doc.roundedRect(tx, ty, tw, 27, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7.8); doc.setTextColor(...GRIS); doc.text(T('COMPTE DU CLIENT'), tx + 3, ty + 4.6); ty += 5;
+      ligT(anc < 0 ? 'Ancien solde (avance)' : 'Ancien solde', (anc < 0 ? '− ' : '') + m2(Math.abs(anc)) + ' DA');
+      ligT('Ce bon (reste à payer)', m2(resteBon) + ' DA');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...N); doc.text(T(total < 0 ? 'Avance du client' : 'Total dû'), tx + 3, ty + 4.6); doc.text(T(m2(Math.abs(total)) + ' DA'), tx + tw - 3, ty + 4.6, { align: 'right' }); ty += 8;
+      doc.setFont('helvetica', 'normal'); doc.setLineWidth(0.2);
+    }
     // montant en lettres
     const phrase = (asF ? 'Arrêtée la présente facture' : br ? 'Arrêté le présent bon de réception' : 'Arrêté le présent bon de livraison') + ' à la somme de : ' + montantLettres(t.ttc) + '.';
     const lw = tx - M - 6, lt = doc.splitTextToSize(T(phrase), lw - 8);
