@@ -1036,7 +1036,12 @@ async function sortieStockProduit() {
     (exclus.length ? '\n\nNon sortis (non liés au Stock) : ' + exclus.join(', ') : '') + (manques.length ? '\n\n⚠ Stock insuffisant (il deviendra négatif) :\n' + manques.join('\n') : '') + '\n\nConfirmer ?')) return;
   const r = await StockAPI.sortie(items, ref, 'Production ' + p.nom + ' × ' + N + ' pièces', 'production');
   if (r.error) { toastD('Erreur : ' + (r.error.message || r.error)); return; }
-  toastD('Stock mis à jour : ' + items.length + ' matière(s) sortie(s) pour ' + numD(N, 0) + ' pièces (bon ' + ref + ').');
+  let pf = '';
+  if (window.PFAPI && confirm('Matières sorties.\n\nEntrer aussi ' + numD(N, 0) + ' pièces « ' + p.nom + ' » dans le stock des produits finis ?')) {
+    const e = await PFAPI.entreeFabrication({ produitId: p.id, nom: p.nom, quantite: N, reference: ref, date: d, note: 'Production ' + p.nom + ' × ' + N + ' pièces' });
+    pf = e.error ? ' ⚠ Pièces non entrées : ' + e.error.message : ' · +' + numD(N, 0) + ' pièces entrées en stock produits finis';
+  }
+  toastD('Stock mis à jour : ' + items.length + ' matière(s) sortie(s) pour ' + numD(N, 0) + ' pièces (bon ' + ref + ').' + pf);
   if (typeof renderCout === 'function') renderCout();
 }
 

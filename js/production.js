@@ -622,7 +622,13 @@ async function validerSortieStock() {
   if (!confirm(msg)) return;
   const r = await StockAPI.sortie(items, ref, 'Production ' + b.m.nom + ' × ' + b.N + ' pièces' + (b.atelier ? ' → ' + b.atelier : ''), 'production');
   if (r.error) { toastP('Erreur : ' + (r.error.message || r.error)); return; }
-  toastP('Stock mis à jour : ' + r.n + ' article(s) sorti(s) sous le bon ' + ref + '.');
+  let pf = '';
+  if (window.PFAPI && confirm('Matières sorties.\n\nEntrer aussi ' + fmtN(b.N, 0) + ' pièces « ' + b.m.nom + ' » dans le stock des produits finis ?')) {
+    const lie = typeof produitLie === 'function' ? produitLie(b.m.id) : null;
+    const e = await PFAPI.entreeFabrication({ produitId: lie && lie.id, modeleId: b.m.id, nom: b.m.nom, quantite: b.N, reference: ref, date: b.date, note: 'Production ' + b.m.nom + ' × ' + b.N + ' pièces' + (b.atelier ? ' · ' + b.atelier : '') });
+    pf = e.error ? ' ⚠ Pièces non entrées : ' + e.error.message : ' · +' + fmtN(b.N, 0) + ' pièces entrées en stock produits finis';
+  }
+  toastP('Stock mis à jour : ' + r.n + ' article(s) sorti(s) sous le bon ' + ref + '.' + pf);
   // numéro de bon suivant, pour ne pas valider deux fois le même
   $p('#pr-bon').value = ref.replace(/(\d+)$/, n => String(parseInt(n, 10) + 1).padStart(n.length, '0'));
 }

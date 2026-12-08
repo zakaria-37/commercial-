@@ -620,6 +620,20 @@
     return { ok: true, reference: row.reference, delta };
   }
 
+
+  /* Pièces fabriquées : entrée au stock des produits finis après la sortie des matières d'une production.
+     o : { produitId | modeleId | nom, quantite, reference, date, note } — rien n'est fait si la même référence est déjà entrée. */
+  async function entreeFabrication(o) {
+    if (!PR.length) await load();
+    let p = o.produitId ? produitById(o.produitId) : null;
+    if (!p && o.modeleId) p = PR.find(x => String(x.modele_id) === String(o.modeleId)) || null;
+    if (!p && o.nom) p = PR.find(x => norm(x.nom) === norm(o.nom)) || null;
+    if (!p) return { error: { message: 'aucun produit fini « ' + (o.nom || '') + ' » dans le stock des produits finis' } };
+    if (o.reference && MVTS.some(m => m.type === 'entree' && String(m.produit_id) === String(p.id) && m.reference === o.reference)) return { ok: true, deja: true, produit: p };
+    const r = await saisir({ type: 'entree', produitId: p.id, quantite: o.quantite, reference: o.reference || '', date: o.date, note: o.note || 'Pièces fabriquées' });
+    return r.error ? r : { ok: true, produit: p };
+  }
+
   /* ---------- Onglets : Stock (simple) / Modèles finis (détail) / Éléments (détail) ---------- */
   function openPane(k) {
     $('#st-pane-simple').style.display = k === 'simple' ? '' : 'none';
@@ -633,7 +647,7 @@
 
   /* ---------- API pour le Tableau de bord ---------- */
   window.PFAPI = {
-    load, list: () => PR, qty: qtyOf, open: () => openPane('pf'), openPane, etat, saisir, creerClient, bonLivraison,
+    load, list: () => PR, qty: qtyOf, open: () => openPane('pf'), openPane, etat, saisir, entreeFabrication, creerClient, bonLivraison,
     annulerPar, mouvements: () => MVTS, produits: () => PR, commandes: () => CMDS, reste: resteCmd, coutProduit: cout,
     produitDeProduction: id => produitDeProd(PRODS.find(p => String(p.id) === String(id))), produitDeCommande: id => { const c = CMDS.find(x => String(x.id) === String(id)); return c ? produitDeCmd(c) : null; },
     clients: () => clientsList().map(c => ({ id: c.id, nom: clientNom(c.id) })),
