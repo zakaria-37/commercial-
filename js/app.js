@@ -14,8 +14,25 @@ const sb = LocalDB.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   if (!window.mariabagPC || !window.mariabagPC.rendreClavier) return;
   ['confirm', 'alert', 'prompt'].forEach(f => {
     const orig = window[f].bind(window);
-    window[f] = function () { const a = document.activeElement; try { return orig.apply(null, arguments); } finally { window.mariabagPC.rendreClavier(); setTimeout(() => { try { if (a && a.focus && document.contains(a)) a.focus({ preventScroll: true }); } catch (e) {} }, 60); } };
+    window[f] = function () { const a = document.activeElement; try { return orig.apply(null, arguments); } finally { apresDialogue = Date.now(); window.mariabagPC.rendreClavier(); setTimeout(() => { try { if (a && a.focus && document.contains(a)) a.focus({ preventScroll: true }); } catch (e) {} }, 60); } };
   });
+  /* Filet de sécurité : la souris marche encore mais le clavier n'arrive plus à la page.
+     À chaque clic dans une case, si la page n'a pas le clavier (ou la case n'a pas pris le curseur),
+     on redemande le clavier au logiciel puis on remet le curseur dans la case cliquée. */
+  let apresDialogue = 0, dernierRendu = 0;
+  const editable = el => el && el.closest && el.closest('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]), textarea, select, [contenteditable=""], [contenteditable=true]');
+  const reparer = el => {
+    if (Date.now() - dernierRendu < 250) return; dernierRendu = Date.now();
+    window.mariabagPC.rendreClavier();
+    [80, 250].forEach(t => setTimeout(() => { try { if (el && document.contains(el) && document.activeElement !== el) el.focus({ preventScroll: true }); } catch (e) {} }, t));
+  };
+  document.addEventListener('pointerdown', e => {
+    const el = editable(e.target); if (!el || el.disabled) return;
+    if (!document.hasFocus() || Date.now() - apresDialogue < 60000) { apresDialogue = 0; reparer(el); return; }
+    setTimeout(() => { if (!document.hasFocus() || (document.activeElement !== el && !el.contains(document.activeElement))) reparer(el); }, 60);
+  }, true);
+  // retour sur la fenêtre (Alt+Tab, clic sur la barre des tâches) : la page reprend aussi le clavier
+  window.addEventListener('focus', () => { if (!document.hasFocus()) window.mariabagPC.rendreClavier(); });
 })();
 
 /* Ouverture d'un formulaire : il défile juste sous l'en-tête fixe (sans être caché dessous),
