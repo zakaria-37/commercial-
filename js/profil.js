@@ -140,7 +140,7 @@
     const sum = l => l.reduce((s, o) => s + o.montant, 0);
     const enc = P.pays.filter(p => p.sens === 'encaissement').reduce((s, p) => s + Number(p.montant), 0), reg = P.pays.filter(p => p.sens === 'reglement').reduce((s, p) => s + Number(p.montant), 0);
     let h = '<div class="pr-head"><div class="pr-av">' + esc((lbl(c) || '?').trim().charAt(0).toUpperCase()) + '</div><div class="pr-id"><h2>' + esc(lbl(c)) + '</h2>' +
-      '<p>' + esc([c.type, c.statut, c.poste, c.ville].filter(Boolean).join(' · ')) + '</p><p class="pr-co">' + (c.tel ? '☎ ' + esc(c.tel) : '') + (c.email ? ' · ✉ ' + esc(c.email) : '') + '</p></div>' +
+      '<p>' + esc([c.type, c.poste, c.ville].filter(Boolean).join(' · ')) + '</p><p class="pr-co">' + (c.tel ? '☎ ' + esc(c.tel) : '') + (c.email ? ' · ✉ ' + esc(c.email) : '') + '</p></div>' +
       '<div class="pr-act">' + (tel ? '<a class="btn s" href="tel:' + esc(tel) + '">Appeler</a><a class="btn s" target="_blank" rel="noopener" href="https://wa.me/' + esc(wa) + '">WhatsApp</a>' : '') +
       '<button class="btn s" type="button" data-pr="edit">Modifier</button><button class="btn s p" type="button" data-pr="pdf">Relevé PDF</button><button class="btn s" type="button" data-pr="close" aria-label="Fermer">✕</button></div></div>';
     // chiffres clés
@@ -241,7 +241,7 @@
     // coordonnées
     doc.setFont('helvetica', 'bold'); doc.setFontSize(12); T(lbl(c), M, 38);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-    const infos = [[c.type, c.statut].filter(Boolean).join(' - '), [c.societe && c.societe !== lbl(c) ? c.societe : '', c.poste].filter(Boolean).join(' - '), [c.tel && 'Tel : ' + c.tel, c.email].filter(Boolean).join('   '), c.ville].filter(Boolean);
+    const infos = [c.type || '', [c.societe && c.societe !== lbl(c) ? c.societe : '', c.poste].filter(Boolean).join(' - '), [c.tel && 'Tel : ' + c.tel, c.email].filter(Boolean).join('   '), c.ville].filter(Boolean);
     infos.forEach((l, i) => T(l, M, 43 + i * 4.5));
     let y = 43 + infos.length * 4.5 + 4;
     const titre = t => { if (y > H - 40) { doc.addPage(); y = 20; } doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(0); T(t, M, y); y += 2; };

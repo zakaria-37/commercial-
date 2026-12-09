@@ -111,8 +111,7 @@ function fromDb(r) {
 }
 
 function rel(c) {
-  if (c.statut === 'Pas intéressé') return {k:'none', l:'Sans objet', c:'n', d:null};
-  if (!c.relance) return {k:'none', l:'Non planifiée', c:'n', d:null};
+    if (!c.relance) return {k:'none', l:'Non planifiée', c:'n', d:null};
   const d = Math.round((new Date(c.relance + 'T00:00') - new Date(today() + 'T00:00')) / 864e5);
   if (d < 0) return {k:'late', l:'En retard (' + (-d) + ' j)', c:'r', d};
   if (d <= 7) return {k:'soon', l:'À relancer bientôt' + (d === 0 ? ' (auj.)' : ' (' + d + ' j)'), c:'o', d};
@@ -178,15 +177,15 @@ function show(v) {
 
 /* ---------- Tableau de bord ---------- */
 function dash() {
-  const n = D.length, cl = D.filter(c => c.type === 'Client').length, fo = n - cl, cf = D.filter(c => c.statut === 'Confirmé').length;
+  const n = D.length, cl = D.filter(c => c.type === 'Client').length, fo = n - cl, four = D.filter(c => c.type === 'Fournisseur').length;
   const late = D.filter(c => rel(c).k === 'late'), soon = D.filter(c => rel(c).k === 'soon');
   $('#kpis').innerHTML = `
    <div class="card kpi"><span>Contacts au total</span><b>${n}</b></div>
-   <div class="card kpi"><span>Clients / Fournisseurs</span><b>${cl} / ${fo}</b></div>
-   <div class="card kpi"><span>Taux de confirmation</span><b>${n ? Math.round(cf / n * 100) : 0} %</b><i>${cf} confirmé(s) sur ${n}</i></div>
+   <div class="card kpi"><span>Clients (ventes)</span><b>${cl}</b></div>
+   <div class="card kpi"><span>Fournisseurs (achats)</span><b>${four}</b></div>
    <div class="card kpi u"><span>Relances urgentes</span><b>${late.length + soon.length}</b><i>${late.length} en retard · ${soon.length} cette semaine</i></div>`;
-  const col = {'Confirmé':'var(--g)','En attente':'var(--o)','Pas intéressé':'var(--r)'};
-  $('#bars').innerHTML = Object.keys(ST).map(s => { const k = D.filter(c => c.statut === s).length; return `<div class="bar"><div class="t"><span>${s}</span><b>${k}</b></div><div class="tr"><i style="width:${n ? k / n * 100 : 0}%;background:${col[s]}"></i></div></div>` }).join('');
+  const col = {'Client':'var(--g)','Fournisseur':'var(--o)'};
+  $('#bars').innerHTML = Object.keys(col).map(s => { const k = D.filter(c => (c.type || 'Client') === s).length; return `<div class="bar"><div class="t"><span>${s}</span><b>${k}</b></div><div class="tr"><i style="width:${n ? k / n * 100 : 0}%;background:${col[s]}"></i></div></div>` }).join('');
   if (typeof renderNotifications === 'function') renderNotifications();
   const u = [...late, ...soon].sort((a, b) => a.relance.localeCompare(b.relance)).slice(0, 10);
   $('#urg').innerHTML = u.length ? `<table style="min-width:0"><tbody>${u.map(c => { const r = rel(c); return `<tr class="row" data-id="${c.id}"><td><b>${esc(full(c))}</b><small>${esc(c.societe)}</small></td><td>${esc(c.type)}</td><td>${fd(c.relance)}</td><td><span class="bd ${r.c}">${r.l}</span></td></tr>` }).join('')}</tbody></table>` : '<div class="empty">Aucune relance urgente. ' + (n ? 'Tout est à jour.' : 'Ajoutez ou importez vos premiers contacts.') + '</div>';
@@ -194,24 +193,24 @@ function dash() {
 $('#urg').onclick = e => { const r = e.target.closest('tr[data-id]'); if (r) edit(r.dataset.id) };
 
 /* ---------- Liste ---------- */
-const COLS = [['nom','Contact'],['societe','Société'],['type','Type'],['statut','Statut'],['ville','Ville / Pays'],['','Coordonnées'],['relance','Prochaine relance'],['','']];
+const COLS = [['nom','Contact'],['societe','Société'],['type','Type'],['ville','Ville / Pays'],['','Coordonnées'],['relance','Prochaine relance'],['','']];
 function list() {
   $('#thead').innerHTML = '<tr>' + COLS.map(([k, l]) => `<th data-k="${k}" class="${k === sk ? 'sorted' : ''}">${l}${k === sk ? (sd > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
-  const q = norm($('#q').value), t = $('#ft').value, s = $('#fs').value, r = $('#fr').value;
+  const q = norm($('#q').value), t = $('#ft').value, r = $('#fr').value;
   const val = c => sk === 'relance' ? (c.relance || '9999') : norm(c[sk]);
-  const a = D.filter(c => (!t || c.type === t) && (!s || c.statut === s) && (!r || rel(c).k === r) && (!q || norm([c.nom, c.prenom, c.societe, c.ville, c.email, c.produits].join(' ')).includes(q)))
+  const a = D.filter(c => (!t || c.type === t) && (!r || rel(c).k === r) && (!q || norm([c.nom, c.prenom, c.societe, c.ville, c.email, c.produits].join(' ')).includes(q)))
     .sort((x, y) => val(x) < val(y) ? -sd : val(x) > val(y) ? sd : 0);
   $('#cnt').textContent = a.length + ' contact(s) sur ' + D.length;
   $('#tbody').innerHTML = a.length ? a.map(c => { const r = rel(c); return `<tr class="row" data-id="${c.id}">
    <td><b>${esc(full(c))}</b><small>${esc(c.poste)}</small></td><td>${esc(c.societe)}</td>
    <td><span class="bd ty ${c.type === 'Client' ? 'c' : 'f'}">${esc(c.type)}</span></td>
-   <td><span class="bd ${ST[c.statut] || 'n'}">${esc(c.statut)}</span></td><td>${esc(c.ville)}</td>
+   <td>${esc(c.ville)}</td>
    <td>${c.tel ? `<a href="tel:${esc(c.tel)}">${esc(c.tel)}</a>` : ''}${c.email ? `<small><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></small>` : ''}</td>
    <td><span class="bd ${r.c}">${r.l}</span>${c.relance ? `<small>${fd(c.relance)}</small>` : ''}</td>
-   <td style="white-space:nowrap"><button class="btn s p" type="button" data-p="${c.id}">Profil</button> <button class="btn s" data-e="${c.id}">Ouvrir</button></td></tr>` }).join('') : `<tr><td colspan="8" class="empty">${D.length ? 'Aucun contact ne correspond à votre recherche.' : 'Aucun contact. Cliquez sur « Nouveau contact » ou importez un fichier CSV.'}</td></tr>`;
+   <td style="white-space:nowrap"><button class="btn s p" type="button" data-p="${c.id}">Profil</button> <button class="btn s" data-e="${c.id}">Ouvrir</button></td></tr>` }).join('') : `<tr><td colspan="7" class="empty">${D.length ? 'Aucun contact ne correspond à votre recherche.' : 'Aucun contact. Cliquez sur « Nouveau contact » ou importez un fichier CSV.'}</td></tr>`;
 }
 $('#thead').onclick = e => { const k = e.target.closest('th')?.dataset.k; if (!k) return; sd = sk === k ? -sd : 1; sk = k; list() };
-['q', 'ft', 'fs', 'fr'].forEach(i => $('#' + i).oninput = list);
+['q', 'ft', 'fr'].forEach(i => $('#' + i).oninput = list);
 $('#tbody').onclick = e => { if (e.target.closest('a')) return; const pf = e.target.closest('[data-p]'); if (pf && typeof ouvrirProfil === 'function') { ouvrirProfil(pf.dataset.p); return; } const ed = e.target.closest('[data-e]'); if (ed) { edit(ed.dataset.e); return; } const r = e.target.closest('tr[data-id]'); if (r) { if (typeof ouvrirProfil === 'function') ouvrirProfil(r.dataset.id); else edit(r.dataset.id); } };
 
 /* ---------- Fiche contact ---------- */
@@ -292,8 +291,8 @@ $('#hl').onclick = async e => {
 function refresh() { $('#v-dash').classList.contains('on') ? dash() : list() }
 
 /* ---------- Excel (.xlsx) + CSV ---------- */
-const HEAD = ['Nom','Prénom','Poste','Société','Type','Statut','Téléphone','Email','Ville/Pays','Source',"Produits d'intérêt",'Dernière action','Prochaine relance','Notes','Historique'];
-const KEYS = ['nom','prenom','poste','societe','type','statut','tel','email','ville','source','produits','derniere','relance','notes'];
+const HEAD = ['Nom','Prénom','Poste','Société','Type','Téléphone','Email','Ville/Pays','Source',"Produits d'intérêt",'Dernière action','Prochaine relance','Notes','Historique'];
+const KEYS = ['nom','prenom','poste','societe','type','tel','email','ville','source','produits','derniere','relance','notes'];
 const q2 = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
 const clean = s => String(s || '').replace(/[|¶\r\n]+/g, ' ');
 const histStr = c => (c.hist || []).map(h => [h.d, h.t, clean(h.n), clean(h.s)].join('|')).join('¶');
