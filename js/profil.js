@@ -21,7 +21,7 @@
   const TDOC = { facture: 'Facture', bon_livraison: 'Bon de livraison', bon_reception: 'Bon de réception', devis: 'Devis', bon_commande: 'Bon de commande' };
   const NAT = { pret_donne: ['Prêt donné', 1], remb_recu: ['Remboursement reçu', -1], pret_recu: ['Prêt reçu', -1], remb_fait: ['Remboursement fait', 1] };
 
-  let cur = null, onglet = 'releve', CR = [], P = null, perDu = '', perAu = '';
+  let cur = null, onglet = 'releve', CR = [], P = null, perDu = '', perAu = '', VF = null;
   /* Période du relevé : les opérations avant « Du » sont regroupées en « Solde reporté » (le solde reste le vrai solde) */
   function periode(L) {
     if (!perDu && !perAu) return L;
@@ -94,6 +94,52 @@
     return L;
   }
 
+
+  /* ---------- Versement saisi directement dans le profil (client : reçu ; fournisseur : fait) ---------- */
+  const sensDefaut = () => P.client && !P.four ? 'encaissement' : P.four && !P.client ? 'reglement' : (P.c.type === 'Fournisseur' ? 'reglement' : 'encaissement');
+  const soldeVers = sens => r2(sens === 'encaissement' ? (P.sc ? P.sc.solde : 0) : (P.sf ? P.sf.solde : 0));
+  function formVers() {
+    if (!VF) return '';
+    const cl = VF.sens === 'encaissement', deux = P.client && P.four;
+    const docs = (P.docs || []).filter(d => (cl ? ['facture', 'bon_livraison'] : ['bon_commande', 'bon_reception']).includes(d.type) && d.statut !== 'annulee');
+    const opt = (v, l, x) => '<option value="' + v + '"' + (x === v ? ' selected' : '') + '>' + l + '</option>';
+    return '<form id="pr-vform" class="at-form pr-vform" style="display:block;margin-bottom:14px"><h3 style="margin-top:0">' + (cl ? 'Versement reçu de ' : 'Versement fait à ') + esc(lbl(P.c)) + '</h3><div class="at-fields">' +
+      (deux ? '<label>Sens<select id="pr-vsens">' + opt('encaissement', 'Reçu du client', VF.sens) + opt('reglement', 'Fait au fournisseur', VF.sens) + '</select></label>' : '') +
+      '<label>Montant (DA) *<input id="pr-vm" type="number" min="0" step="any" inputmode="decimal" value="' + esc(VF.montant || '') + '"></label>' +
+      '<label>Date<input id="pr-vd" type="date" value="' + esc(VF.date) + '"></label>' +
+      '<label>Mode<select id="pr-vmode">' + Object.keys(MODES).map(k => opt(k, MODES[k], VF.mode)).join('') + '</select></label>' +
+      '<label>Référence<input id="pr-vr" maxlength="80" value="' + esc(VF.ref || '') + '" placeholder="N° de bon, chèque, reçu…"></label>' +
+      (docs.length ? '<label>Lié au document<select id="pr-vdoc"><option value="">— aucun —</option>' + docs.map(d => opt(String(d.id), esc(d.numero) + ' · ' + fd(d.date_doc), String(VF.docId || ''))).join('') + '</select></label>' : '') +
+      '<label style="grid-column:1/-1">Note<input id="pr-vnote" maxlength="200" value="' + esc(VF.note || '') + '" placeholder="Facultatif"></label></div>' +
+      '<div id="pr-vhint" class="iv-help"></div>' +
+      '<div class="at-actions"><button class="btn p" type="submit">Enregistrer le versement</button><button class="btn" type="button" data-pr="vno">Annuler</button></div></form>';
+  }
+  function lireVers() {
+    if (!VF || !$('#pr-vm')) return;
+    if ($('#pr-vsens')) VF.sens = $('#pr-vsens').value;
+    VF.montant = $('#pr-vm').value; VF.date = $('#pr-vd').value; VF.mode = $('#pr-vmode').value; VF.ref = $('#pr-vr').value;
+    VF.docId = $('#pr-vdoc') ? $('#pr-vdoc').value : ''; VF.note = $('#pr-vnote').value;
+  }
+  function hintVers() {
+    const h = $('#pr-vhint'); if (!h || !VF) return; lireVers();
+    const s = soldeVers(VF.sens), m = Number(String(VF.montant).replace(',', '.')) || 0, cl = VF.sens === 'encaissement';
+    h.innerHTML = (cl ? 'Ce client vous doit actuellement ' : 'Vous devez actuellement à ce fournisseur ') + '<b>' + money(s) + '</b>' + (m > 0 ? ' → après ce versement : <b>' + money(r2(s - m)) + '</b>' + (s - m < -0.004 ? ' (avance)' : '') : '');
+  }
+  function ouvrirVers() {
+    VF = { sens: sensDefaut(), date: new Date().toISOString().slice(0, 10), mode: 'especes', montant: '', ref: '', note: '', docId: '' };
+    onglet = 'versements'; afficher(); hintVers();
+    setTimeout(() => { const i = $('#pr-vm'); if (i) { i.scrollIntoView({ block: 'center', behavior: 'smooth' }); i.focus({ preventScroll: true }); } }, 60);
+  }
+  async function saveVers() {
+    lireVers(); const m = r2(Number(String(VF.montant).replace(',', '.')) || 0), c = P.c;
+    if (!(m > 0)) { say('Indiquez un montant supérieur à 0.'); $('#pr-vm') && $('#pr-vm').focus(); return; }
+    const r = await sb.from('paiements').insert([{ date_paiement: VF.date || new Date().toISOString().slice(0, 10), sens: VF.sens, contact_id: c.id, contact_nom: lbl(c), montant: m, mode: VF.mode || 'especes', reference: String(VF.ref || '').trim(), note: String(VF.note || '').trim(), document_id: VF.docId || null }]);
+    if (r.error) { say('Erreur : ' + r.error.message); return; }
+    VF = null; if (window.PayAPI) await PayAPI.load();
+    say('✔ Versement enregistré : ' + money(m));
+    await ouvrir(cur, 'versements');
+  }
+
   /* Case « Différence » : + = reste à payer, − = payé en plus (avance), 0 = soldé */
   function diff(v, plus, moins, sens) {
     v = r2(v); const z = Math.abs(v) < 0.005;
@@ -142,7 +188,7 @@
     let h = '<div class="pr-head"><div class="pr-av">' + esc((lbl(c) || '?').trim().charAt(0).toUpperCase()) + '</div><div class="pr-id"><h2>' + esc(lbl(c)) + '</h2>' +
       '<p>' + esc([c.type, c.poste, c.ville].filter(Boolean).join(' · ')) + '</p><p class="pr-co">' + (c.tel ? '☎ ' + esc(c.tel) : '') + (c.email ? ' · ✉ ' + esc(c.email) : '') + '</p></div>' +
       '<div class="pr-act">' + (tel ? '<a class="btn s" href="tel:' + esc(tel) + '">Appeler</a><a class="btn s" target="_blank" rel="noopener" href="https://wa.me/' + esc(wa) + '">WhatsApp</a>' : '') +
-      '<button class="btn s" type="button" data-pr="edit">Modifier</button><button class="btn s p" type="button" data-pr="pdf">Relevé PDF</button><button class="btn s" type="button" data-pr="close" aria-label="Fermer">✕</button></div></div>';
+      '<button class="btn s p" type="button" data-pr="vers">+ Versement</button><button class="btn s" type="button" data-pr="edit">Modifier</button><button class="btn s p" type="button" data-pr="pdf">Relevé PDF</button><button class="btn s" type="button" data-pr="close" aria-label="Fermer">✕</button></div></div>';
     // chiffres clés
     h += '<div class="ct-kpis">';
     if (P.client) h += '<div class="ct-kpi"><span>Ventes (livraisons)</span><b>' + money(sum(P.ventes)) + '</b><small>' + P.ventes.length + ' opération(s)</small></div><div class="ct-kpi"><span>Versements reçus</span><b class="py-av">' + money(enc) + '</b><small>' + P.pays.filter(p => p.sens === 'encaissement').length + ' versement(s)</small></div>' +
@@ -186,8 +232,8 @@
       if (P.ben) h += '<p class="iv-help" style="margin-top:10px">Bénéfice total : <b>' + money(P.ben.ben) + '</b> = prix de vente − coût de chaque pièce (prix d’achat ou de fabrication, Stock › Produits finis) − remises. Le coût utilisé est le coût actuel du produit.</p>';
     }
     if (onglet === 'achats') h += table(['Date', 'Article', 'n:Quantité', 'n:Montant', 'Réf.'], P.achats.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).map(o => '<tr><td>' + fd(o.date) + '</td><td>' + esc(o.libelle) + '</td><td class="n">' + esc(o.qte || '') + '</td><td class="n"><b>' + money(o.montant) + '</b>' + (o.sansPrix ? '<small>sans prix</small>' : '') + '</td><td>' + esc(o.ref || '') + '</td></tr>'), 'Aucun achat.');
-    if (onglet === 'versements') h += table(['Date', 'Type', 'n:Montant', 'Mode', 'Réf.', 'Note'], P.pays.slice().sort((a, b) => String(b.date_paiement).localeCompare(String(a.date_paiement))).map(p => '<tr><td>' + fd(p.date_paiement) + '</td><td>' + ({ encaissement: 'Versement reçu', reglement: 'Versement fait', report_client: 'Solde de départ (client)', report_fournisseur: 'Solde de départ (fournisseur)' }[p.sens] || p.sens) + '</td><td class="n"><b>' + money(p.montant) + '</b></td><td>' + esc(MODES[p.mode] || p.mode || '') + '</td><td>' + esc(p.reference || '') + '</td><td>' + esc(p.note || '') + '</td></tr>'), 'Aucun versement.') +
-      '<div class="at-actions"><button class="btn p" type="button" data-pr="vers">+ Nouveau versement</button></div>';
+    if (onglet === 'versements') h += formVers() + table(['Date', 'Type', 'n:Montant', 'Mode', 'Réf.', 'Note'], P.pays.slice().sort((a, b) => String(b.date_paiement).localeCompare(String(a.date_paiement))).map(p => '<tr><td>' + fd(p.date_paiement) + '</td><td>' + ({ encaissement: 'Versement reçu', reglement: 'Versement fait', report_client: 'Solde de départ (client)', report_fournisseur: 'Solde de départ (fournisseur)' }[p.sens] || p.sens) + '</td><td class="n"><b>' + money(p.montant) + '</b></td><td>' + esc(MODES[p.mode] || p.mode || '') + '</td><td>' + esc(p.reference || '') + '</td><td>' + esc(p.note || '') + '</td></tr>'), 'Aucun versement.') +
+      (VF ? '' : '<div class="at-actions"><button class="btn p" type="button" data-pr="vers">+ Nouveau versement</button></div>');
     if (onglet === 'credits') h += table(['Date', 'Opération', 'n:Montant', 'Mode', 'Échéance', 'Note'], CR.slice().sort((a, b) => String(b.date_op).localeCompare(String(a.date_op))).map(o => '<tr><td>' + fd(o.date_op) + '</td><td>' + NAT[o.nature][0] + '</td><td class="n"><b>' + money(o.montant) + '</b></td><td>' + esc(MODES[o.mode] || '') + '</td><td>' + fd(o.echeance) + '</td><td>' + esc(o.note || '') + '</td></tr>'), 'Aucun crédit avec ce contact.') +
       '<div class="at-actions"><button class="btn" type="button" data-pr="cred">Ouvrir les crédits</button></div>';
     if (onglet === 'docs') h += table(['Date', 'Document', 'N°', 'n:Total TTC', 'État'], P.docs.map(d => { const t = CommerceAPI.totaux(d, CommerceAPI.lignesDe(d.id)).ttc, e = d.type === 'facture' || d.type === 'bon_livraison' || d.type === 'bon_reception' ? CommerceAPI.etatFacture(d) : null;
@@ -209,10 +255,10 @@
     if (!bg) { bg = document.createElement('div'); bg.id = 'pr-bg'; bg.innerHTML = '<div id="pr-box"></div>'; document.body.appendChild(bg); bg.addEventListener('click', e => { if (e.target === bg) fermer(); }); }
     $('#pr-box').innerHTML = html(); document.body.classList.add('pr-open');
   }
-  function fermer() { const bg = $('#pr-bg'); if (bg) bg.remove(); document.body.classList.remove('pr-open'); cur = null; }
+  function fermer() { const bg = $('#pr-bg'); if (bg) bg.remove(); document.body.classList.remove('pr-open'); cur = null; VF = null; }
 
   async function ouvrir(id, tab) {
-    if (cur !== id) { perDu = ''; perAu = ''; }
+    if (cur !== id) { perDu = ''; perAu = ''; VF = null; }
     cur = id; onglet = tab || 'releve';
     P = await charger(id); if (!P) { say('Contact introuvable.'); return; }
     afficher();
@@ -330,7 +376,7 @@
 
   document.addEventListener('click', async e => {
     const box = $('#pr-box'); if (!box || !box.contains(e.target)) return;
-    const t = e.target.closest('[data-prt]'); if (t) { onglet = t.dataset.prt; afficher(); return; }
+    const t = e.target.closest('[data-prt]'); if (t) { lireVers(); onglet = t.dataset.prt; afficher(); hintVers(); return; }
     const d = e.target.closest('[data-prdoc]'); if (d) { const id = d.dataset.prdoc; fermer(); if (typeof show === 'function') show('commerce'); setTimeout(() => { const tb = document.querySelector('#cm-tabs [data-t="' + d.dataset.prtype + '"]'); if (tb) tb.click(); setTimeout(() => { const r = document.querySelector('#cm-root tr[data-open="' + id + '"]'); if (r) r.click(); }, 150); }, 150); return; }
     const b = e.target.closest('[data-pr]'); if (!b) return;
     const a = b.dataset.pr;
@@ -339,10 +385,15 @@
     if (a === 'tout') { perDu = ''; perAu = ''; afficher(); return; }
     if (a === 'regler') { b.disabled = true; try { await regler(b.dataset.sens); } finally { b.disabled = false; } return; }
     if (a === 'edit') { const id = cur; fermer(); if (typeof edit === 'function') edit(id); return; }
-    if (a === 'vers' || a === 'cred') { fermer(); if (typeof show === 'function') show('commerce'); setTimeout(() => { const tb = document.querySelector('#cm-tabs [data-t="' + (a === 'vers' ? 'versements' : 'credits') + '"]'); if (tb) tb.click(); }, 150); return; }
+    if (a === 'vers') { ouvrirVers(); return; }
+    if (a === 'vno') { VF = null; afficher(); return; }
+    if (a === 'cred') { fermer(); if (typeof show === 'function') show('commerce'); setTimeout(() => { const tb = document.querySelector('#cm-tabs [data-t="' + 'credits' + '"]'); if (tb) tb.click(); }, 150); return; }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#pr-bg')) fermer(); });
-  document.addEventListener('change', e => { if (e.target.id === 'pr-du' || e.target.id === 'pr-au') { if (e.target.id === 'pr-du') perDu = e.target.value; else perAu = e.target.value; afficher(); } });
+  document.addEventListener('submit', e => { if (e.target.id === 'pr-vform') { e.preventDefault(); const b = e.target.querySelector('button[type=submit]'); b.disabled = true; saveVers().finally(() => { if (document.contains(b)) b.disabled = false; }); } });
+  document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#pr-vform')) hintVers(); });
+  document.addEventListener('change', e => { if (e.target.id === 'pr-vsens') { lireVers(); afficher(); hintVers(); return; } if (e.target.closest && e.target.closest('#pr-vform')) hintVers();
+    if (e.target.id === 'pr-du' || e.target.id === 'pr-au') { if (e.target.id === 'pr-du') perDu = e.target.value; else perAu = e.target.value; afficher(); } });
 
   window.ouvrirProfil = ouvrir;
 })();
