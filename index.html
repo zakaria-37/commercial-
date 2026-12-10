@@ -13,28 +13,28 @@
 <meta name="format-detection" content="telephone=yes">
 <title>MARIA BAG – Suivi commercial</title>
 <link rel="icon" type="image/png" sizes="48x48" href="icons/favicon-48.png">
-<link rel="stylesheet" href="css/styles.css?v=214">
-<link rel="stylesheet" href="css/login.css?v=214">
-<link rel="stylesheet" href="css/production.css?v=214">
-<link rel="stylesheet" href="css/fabrication_mois.css?v=214">
-<link rel="stylesheet" href="css/produits.css?v=214">
-<link rel="stylesheet" href="css/stock.css?v=214">
-<link rel="stylesheet" href="css/pf.css?v=214">
-<link rel="stylesheet" href="css/simple.css?v=214">
-<link rel="stylesheet" href="css/theme_mca.css?v=214">
-<link rel="stylesheet" href="css/sombre_auto.css?v=214">
-<link rel="stylesheet" href="css/themes.css?v=214">
-<link rel="stylesheet" href="css/partenaires.css?v=214">
-<link rel="stylesheet" href="css/inventaire.css?v=214">
-<link rel="stylesheet" href="css/paiements.css?v=214">
-<link rel="stylesheet" href="css/commerce.css?v=214">
-<link rel="stylesheet" href="css/employes.css?v=214">
-<link rel="stylesheet" href="css/notes.css?v=214">
-<link rel="stylesheet" href="css/profil.css?v=214">
-<link rel="stylesheet" href="css/zacksmart.css?v=214">
-<link rel="stylesheet" href="css/ateliers_paiements.css?v=214">
-<link rel="stylesheet" href="css/dashboard.css?v=214">
-<link rel="stylesheet" href="css/mobile.css?v=214">
+<link rel="stylesheet" href="css/styles.css?v=215">
+<link rel="stylesheet" href="css/login.css?v=215">
+<link rel="stylesheet" href="css/production.css?v=215">
+<link rel="stylesheet" href="css/fabrication_mois.css?v=215">
+<link rel="stylesheet" href="css/produits.css?v=215">
+<link rel="stylesheet" href="css/stock.css?v=215">
+<link rel="stylesheet" href="css/pf.css?v=215">
+<link rel="stylesheet" href="css/simple.css?v=215">
+<link rel="stylesheet" href="css/theme_mca.css?v=215">
+<link rel="stylesheet" href="css/sombre_auto.css?v=215">
+<link rel="stylesheet" href="css/themes.css?v=215">
+<link rel="stylesheet" href="css/partenaires.css?v=215">
+<link rel="stylesheet" href="css/inventaire.css?v=215">
+<link rel="stylesheet" href="css/paiements.css?v=215">
+<link rel="stylesheet" href="css/commerce.css?v=215">
+<link rel="stylesheet" href="css/employes.css?v=215">
+<link rel="stylesheet" href="css/notes.css?v=215">
+<link rel="stylesheet" href="css/profil.css?v=215">
+<link rel="stylesheet" href="css/zacksmart.css?v=215">
+<link rel="stylesheet" href="css/ateliers_paiements.css?v=215">
+<link rel="stylesheet" href="css/dashboard.css?v=215">
+<link rel="stylesheet" href="css/mobile.css?v=215">
 <style>
 /* Module Ateliers MARIA BAG */
 .at-wrap{display:grid;gap:16px}.at-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px}.at-tabs button{border:1px solid var(--line,#ddd);background:var(--card,#fff);padding:10px 14px;border-radius:9px;cursor:pointer}.at-tabs button.on{background:var(--ink,#171717);color:#fff}.at-pane{display:none}.at-pane.on{display:block}.at-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px;margin:12px 0}.at-stat{padding:16px;border:1px solid var(--line,#e5e5e5);border-radius:12px;background:var(--card,#fff)}.at-stat span{display:block;color:var(--mut,#777);font-size:13px}.at-stat b{font-size:25px;display:block;margin-top:6px}.at-form{display:none;margin:14px 0;padding:16px;border:1px solid var(--line,#ddd);border-radius:12px;background:var(--card,#fff)}.at-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}.at-fields label{display:grid;gap:5px;font-size:13px;color:var(--mut,#555)}.at-fields input,.at-fields select,.at-fields textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font:inherit;color:inherit;background:transparent}.at-fields textarea{min-height:70px}.at-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.at-scroll{overflow:auto}.at-scroll table{min-width:850px;width:100%;border-collapse:collapse}.at-scroll th,.at-scroll td{padding:10px;text-align:left;border-bottom:1px solid var(--line,#eee);font-size:13px}.at-empty{padding:20px;text-align:center;color:var(--mut,#777)}#toastA{display:none;position:fixed;right:20px;bottom:20px;z-index:1000;background:#222;color:#fff;padding:12px 16px;border-radius:10px;max-width:80vw}@media(max-width:700px){.at-fields{grid-template-columns:1fr}}
@@ -170,6 +170,7 @@
     <button type="button" class="on" data-at-tab="ateliers-pane">Ateliers</button>
     <button type="button" data-at-tab="productions-pane">Productions</button>
     <button type="button" data-at-tab="suivi-pane">Suivi & commandes</button>
+    <button type="button" data-at-tab="fin-pane">Finitions extérieures</button>
     <button type="button" data-at-tab="paie-pane">Paiements ateliers</button>
   </div>
   <div id="ateliers-pane" class="at-pane on">
@@ -205,6 +206,7 @@
       <div class="at-scroll"><table><thead><tr><th>Modèle</th><th>Atelier</th><th>Quantité</th><th>Lancement</th><th>Réception prévue</th><th>Délai</th><th>Réception réelle</th><th>Statut</th><th>Commandes</th><th>Actions</th></tr></thead><tbody id="production-tbody"><tr><td colspan="10" class="at-empty">Chargement…</td></tr></tbody></table></div>
     </div>
   </div>
+  <div id="fin-pane" class="at-pane"><div id="fin-root"></div></div>
   <div id="paie-pane" class="at-pane"><div id="ap-root"></div></div>
   <div id="suivi-pane" class="at-pane">
     <div class="card"><h2>Suivi des commandes</h2><div class="tools"><input id="cmd-q" type="search" placeholder="Rechercher modèle ou numéro de commande"><select id="cmd-statut"><option value="">Tous les statuts</option><option>En attente</option><option>En production</option><option>Terminée</option><option>Partiellement reçue</option><option>Reçue</option><option>Annulée</option></select><button class="btn p" type="button" onclick="showFormCommande()">+ Nouvelle commande</button></div>
@@ -809,51 +811,52 @@
 <script src="lib/xlsx.full.min.js"></script>
 <script src="lib/jspdf.umd.min.js"></script>
 <script src="lib/jspdf.plugin.autotable.min.js"></script>
-<script src="js/pdf_partage.js?v=214"></script>
-<script src="js/config.js?v=214"></script>
-<script src="js/local-db.js?v=214"></script>
-<script src="js/auth.js?v=214"></script>
-<script src="js/app.js?v=214"></script>
-<script src="js/recherche_select.js?v=214"></script>
-<script src="js/ateliers.js?v=214"></script>
-<script src="js/employes.js?v=214"></script>
-<script src="js/hs_cumul.js?v=214"></script>
-<script src="js/fiche_paie.js?v=214"></script>
-<script src="js/charges.js?v=214"></script>
-<script src="js/stock.js?v=214"></script>
-<script src="js/pf.js?v=214"></script>
-<script src="js/partenaires.js?v=214"></script>
-<script src="js/paiements.js?v=214"></script>
-<script src="js/benefices.js?v=214"></script>
-<script src="js/commerce.js?v=214"></script>
-<script src="js/commerce_fin.js?v=214"></script>
-<script src="js/profil.js?v=214"></script>
-<script src="js/onglets.js?v=214"></script>
-<script src="js/equipe.js?v=214"></script>
-<script src="js/notes.js?v=214"></script>
-<script src="js/zacksmart_data.js?v=214"></script>
-<script src="js/zacksmart.js?v=214"></script>
-<script src="js/inventaire.js?v=214"></script>
-<script src="js/simple.js?v=214"></script>
-<script src="js/acces.js?v=214"></script>
-<script src="js/themes.js?v=214"></script>
-<script src="js/sorties.js?v=214"></script>
-<script src="js/push.js?v=214"></script>
-<script src="js/magasins.js?v=214"></script>
-<script src="js/yards.js?v=214"></script>
-<script src="js/ateliers_paiements.js?v=214"></script>
-<script src="js/production.js?v=214"></script>
-<script src="js/fabrication_mois.js?v=214"></script>
-<script src="js/production_mobile.js?v=214"></script>
-<script src="js/produits.js?v=214"></script>
-<script src="js/formes.js?v=214"></script>
-<script src="js/calepinage.js?v=214"></script>
-<script src="js/produits_mobile.js?v=214"></script>
-<script src="js/gabarits_vue.js?v=214"></script>
-<script src="js/dashboard.js?v=214"></script>
-<script src="js/mobile.js?v=214"></script>
-<script src="js/sauvegarde.js?v=214"></script>
-<script src="js/install.js?v=214"></script>
-<script src="js/version.js?v=214"></script>
+<script src="js/pdf_partage.js?v=215"></script>
+<script src="js/config.js?v=215"></script>
+<script src="js/local-db.js?v=215"></script>
+<script src="js/auth.js?v=215"></script>
+<script src="js/app.js?v=215"></script>
+<script src="js/recherche_select.js?v=215"></script>
+<script src="js/ateliers.js?v=215"></script>
+<script src="js/employes.js?v=215"></script>
+<script src="js/hs_cumul.js?v=215"></script>
+<script src="js/fiche_paie.js?v=215"></script>
+<script src="js/charges.js?v=215"></script>
+<script src="js/stock.js?v=215"></script>
+<script src="js/pf.js?v=215"></script>
+<script src="js/partenaires.js?v=215"></script>
+<script src="js/paiements.js?v=215"></script>
+<script src="js/benefices.js?v=215"></script>
+<script src="js/commerce.js?v=215"></script>
+<script src="js/commerce_fin.js?v=215"></script>
+<script src="js/profil.js?v=215"></script>
+<script src="js/onglets.js?v=215"></script>
+<script src="js/equipe.js?v=215"></script>
+<script src="js/notes.js?v=215"></script>
+<script src="js/zacksmart_data.js?v=215"></script>
+<script src="js/zacksmart.js?v=215"></script>
+<script src="js/inventaire.js?v=215"></script>
+<script src="js/simple.js?v=215"></script>
+<script src="js/acces.js?v=215"></script>
+<script src="js/themes.js?v=215"></script>
+<script src="js/sorties.js?v=215"></script>
+<script src="js/push.js?v=215"></script>
+<script src="js/magasins.js?v=215"></script>
+<script src="js/yards.js?v=215"></script>
+<script src="js/finitions.js?v=215"></script>
+<script src="js/ateliers_paiements.js?v=215"></script>
+<script src="js/production.js?v=215"></script>
+<script src="js/fabrication_mois.js?v=215"></script>
+<script src="js/production_mobile.js?v=215"></script>
+<script src="js/produits.js?v=215"></script>
+<script src="js/formes.js?v=215"></script>
+<script src="js/calepinage.js?v=215"></script>
+<script src="js/produits_mobile.js?v=215"></script>
+<script src="js/gabarits_vue.js?v=215"></script>
+<script src="js/dashboard.js?v=215"></script>
+<script src="js/mobile.js?v=215"></script>
+<script src="js/sauvegarde.js?v=215"></script>
+<script src="js/install.js?v=215"></script>
+<script src="js/version.js?v=215"></script>
 </body>
 </html>

@@ -21,7 +21,7 @@
 
   // Ordre = parents d'abord (important pour envoyer les nouvelles lignes à Supabase)
   var TABLES = ['contacts', 'ateliers', 'employes', 'modeles', 'stock_articles', 'composants', 'productions', 'commandes',
-                'acomptes', 'pointages', 'charges', 'produits', 'produit_lignes', 'stock_mouvements', 'charges_fixes', 'pf_mouvements', 'inventaires', 'inventaire_lignes', 'documents', 'document_lignes', 'paiements', 'parametres', 'remises_hs', 'paiements_ateliers', 'credits_employes', 'rendez_vous', 'notes_perso', 'zacksmart_messages', 'credits_tiers', 'caisse', 'bons_sortie', 'magasins', 'commandes_magasin'];
+                'acomptes', 'pointages', 'charges', 'produits', 'produit_lignes', 'stock_mouvements', 'charges_fixes', 'pf_mouvements', 'inventaires', 'inventaire_lignes', 'documents', 'document_lignes', 'paiements', 'parametres', 'remises_hs', 'paiements_ateliers', 'credits_employes', 'rendez_vous', 'notes_perso', 'zacksmart_messages', 'credits_tiers', 'caisse', 'bons_sortie', 'magasins', 'commandes_magasin', 'finitions_ateliers'];
 
   // Valeurs par défaut (les mêmes que dans les fichiers supabase/*.sql)
   var DEFAULTS = {
@@ -46,6 +46,7 @@
     produits: { description: '', modele_id: null, mo_date: null, mo_salaires: 0, mo_charges: 0, mo_pieces: 0, prix_vente: 0, prix_achat: 0, seuil_pf: 0, marque: 'MARIA BAG', gabarits: null, par_carton: 0 },
     pf_mouvements: { date_mvt: null, type: 'entree', contact_id: null, client_nom: '', commande_id: null, production_id: null, prix_vente: null, prix_achat: null, reference: '', note: '' },
     paiements_ateliers: { atelier_id: null, atelier_nom: '', production_id: null, type: 'paiement', date_paiement: null, mode: 'especes', reference: '', note: '' },
+    finitions_ateliers: { atelier_id: null, atelier_nom: '', date_envoi: null, modele_nom: '', produit_id: null, quantite: 0, prix_piece: 0, quantite_recue: 0, date_retour: null, reference: '', note: '' },
     paiements: { date_paiement: null, contact_id: null, contact_nom: '', mode: 'especes', reference: '', note: '', document_id: null },
     documents: { date_doc: null, echeance: null, paiement: 'terme', contact_id: null, contact_nom: '', statut: 'brouillon', source_id: null, commande_id: null, tva_taux: 0, remise: 0, notes: '', ref_externe: '', mode_paiement: 'especes' },
     document_lignes: { produit_id: null, article_id: null, ref: '', designation: '', unite: 'pcs', quantite: 0, prix_unitaire: 0, quantite_recue: 0, ordre: 0 },
@@ -84,7 +85,7 @@
     ['employes', 'pointages', 'employe_id', 'cascade'], ['employes', 'acomptes', 'employe_id', 'cascade'],
     ['employes', 'charges', 'employe_id', 'null'],
     ['inventaires', 'inventaire_lignes', 'inventaire_id', 'cascade'],
-    ['contacts', 'paiements', 'contact_id', 'null'], ['ateliers', 'paiements_ateliers', 'atelier_id', 'null'], ['productions', 'paiements_ateliers', 'production_id', 'null'],
+    ['contacts', 'paiements', 'contact_id', 'null'], ['ateliers', 'paiements_ateliers', 'atelier_id', 'null'], ['ateliers', 'finitions_ateliers', 'atelier_id', 'null'], ['produits', 'finitions_ateliers', 'produit_id', 'null'], ['productions', 'paiements_ateliers', 'production_id', 'null'],
     ['employes', 'remises_hs', 'employe_id', 'cascade'], ['employes', 'credits_employes', 'employe_id', 'cascade'], ['contacts', 'rendez_vous', 'contact_id', 'null'], ['documents', 'document_lignes', 'document_id', 'cascade'], ['contacts', 'documents', 'contact_id', 'null'], ['commandes', 'documents', 'commande_id', 'null'],
     ['produits', 'document_lignes', 'produit_id', 'null'], ['stock_articles', 'document_lignes', 'article_id', 'null'], ['documents', 'paiements', 'document_id', 'null']
   ];

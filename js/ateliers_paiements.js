@@ -25,9 +25,10 @@
 
   function etat(id) {
     const ps = prodsDe(id), mine = PAY.filter(x => String(x.atelier_id) === String(id));
-    const du = r2(ps.reduce((s, p) => s + facon(p), 0)), report = r2(mine.filter(x => x.type === 'report').reduce((s, x) => s + Number(x.montant || 0), 0));
+    const fins = window.FinitionsAPI ? FinitionsAPI.de(id) : [], fin = window.FinitionsAPI ? FinitionsAPI.du(id) : 0;
+    const du = r2(ps.reduce((s, p) => s + facon(p), 0) + fin), report = r2(mine.filter(x => x.type === 'report').reduce((s, x) => s + Number(x.montant || 0), 0));
     const paye = r2(mine.filter(x => x.type !== 'report').reduce((s, x) => s + Number(x.montant || 0), 0));
-    return { ps, du, report, paye, reste: r2(du + report - paye), sansPrix: ps.filter(p => !(Number(p.prix_facon) > 0)).length };
+    return { ps, fins, fin, du, report, paye, reste: r2(du + report - paye), sansPrix: ps.filter(p => !(Number(p.prix_facon) > 0)).length };
   }
 
   async function load() {
@@ -55,9 +56,9 @@
       '<div class="at-stat"><span>Reste à payer</span><b style="color:' + (tot.reste > 0.004 ? '#b3261e' : '#1e6e32') + '">' + money(tot.reste) + '</b></div></div>' +
       (sans ? '<p class="ap-help" style="color:#8a5a12">⚠ ' + sans + ' production(s) sans prix de façon : indiquez-le dans Productions (« Prix de façon d’une pièce ») pour calculer ce qui est dû.</p>' : '');
     if (form) h += formHtml();
-    h += '<div class="at-scroll"><table class="ap-tbl"><thead><tr><th>Atelier</th><th class="ap-n">Productions</th><th class="ap-n">Dû (façon)</th><th class="ap-n">Payé</th><th class="ap-n">Reste à payer</th><th>Actions</th></tr></thead><tbody>' +
+    h += '<div class="at-scroll"><table class="ap-tbl"><thead><tr><th>Atelier</th><th class="ap-n">Productions</th><th class="ap-n">Dû (façon + finitions)</th><th class="ap-n">Payé</th><th class="ap-n">Reste à payer</th><th>Actions</th></tr></thead><tbody>' +
       (L.length ? L.map(x => '<tr><td><b>' + esc(x.a.nom) + '</b>' + (x.a.responsable ? '<small>' + esc(x.a.responsable) + '</small>' : '') + '</td><td class="ap-n">' + x.ps.length + '</td>' +
-        '<td class="ap-n">' + money(x.du + x.report) + (x.report ? '<small>dont départ : ' + money(x.report) + '</small>' : '') + '</td><td class="ap-n">' + money(x.paye) + '</td>' +
+        '<td class="ap-n">' + money(x.du + x.report) + (x.fin ? '<small>dont finitions : ' + money(x.fin) + '</small>' : '') + (x.report ? '<small>dont départ : ' + money(x.report) + '</small>' : '') + '</td><td class="ap-n">' + money(x.paye) + '</td>' +
         '<td class="ap-n"><b style="color:' + (x.reste > 0.004 ? '#b3261e' : x.reste < -0.004 ? '#8a5a12' : '#1e6e32') + '">' + money(x.reste) + '</b>' + (x.reste < -0.004 ? '<small>avance</small>' : '') + '</td>' +
         '<td class="ap-act"><button class="btn xs p" type="button" data-ap="payer" data-id="' + esc(x.a.id) + '">Payer</button> <button class="btn xs" type="button" data-ap="releve" data-id="' + esc(x.a.id) + '">Relevé PDF</button></td></tr>').join('')
         : '<tr><td colspan="6" class="at-empty">Aucun atelier. Créez d’abord un atelier.</td></tr>') + '</tbody></table></div></div>';
@@ -138,6 +139,10 @@
       head: [['Production (modele)', 'Lancement', 'Quantite', 'Prix de facon', 'Montant']],
       body: (e.ps.length ? e.ps.map(p => [p.modele_nom, fd(p.date_lancement), String(Number(p.quantite_lancee) || 0), Number(p.prix_facon) > 0 ? money(p.prix_facon) : '-', Number(p.prix_facon) > 0 ? money(facon(p)) : '-']) : [['Aucune production', '', '', '', '']]).map(r => r.map(pdfT)),
       columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
+    if (e.fins.length) doc.autoTable({ startY: doc.lastAutoTable.finalY + 6, margin: { left: M, right: M, bottom: 20 }, theme: 'grid', styles: { fontSize: 8.5, cellPadding: 1.8 }, headStyles: { fillColor: [120, 60, 90], textColor: 255 },
+      head: [['Finitions exterieures (modele)', 'Envoi', 'Quantite', 'Prix / piece', 'Montant']],
+      body: e.fins.slice().sort((x, y) => String(x.date_envoi).localeCompare(String(y.date_envoi))).map(f => [f.modele_nom, fd(f.date_envoi), String(Number(f.quantite) || 0), money(f.prix_piece), money(FinitionsAPI.montant(f))]).map(r => r.map(pdfT)),
+      columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
     const mine = PAY.filter(x => String(x.atelier_id) === String(atelierId) && x.type !== 'report').sort((x, y) => String(x.date_paiement).localeCompare(String(y.date_paiement)));
     doc.autoTable({ startY: doc.lastAutoTable.finalY + 6, margin: { left: M, right: M, bottom: 20 }, theme: 'grid', styles: { fontSize: 8.5, cellPadding: 1.8 }, headStyles: { fillColor: [138, 90, 18], textColor: 255 },
       head: [['Paiements', 'Mode', 'Reference', 'Montant']],
@@ -146,7 +151,7 @@
       columnStyles: { 3: { halign: 'right' } } });
     let y = doc.lastAutoTable.finalY + 8; if (y > H - 75) { doc.addPage(); y = 20; }
     const L = (l, v, bold, col) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(bold ? 12 : 10); doc.setTextColor(...(col || [0, 0, 0])); T(l, M, y); T(v, W - M, y, { align: 'right' }); y += bold ? 8 : 6; };
-    L('Total facon des productions', money(e.du)); if (e.report) L('Solde de depart (avant la plateforme)', money(e.report));
+    L('Total facon des productions', money(r2(e.du - e.fin))); if (e.fin) L('Total finitions exterieures', money(e.fin)); if (e.report) L('Solde de depart (avant la plateforme)', money(e.report));
     L('Total deja paye', '- ' + money(e.paye)); doc.setDrawColor(120); doc.line(M, y - 3, W - M, y - 3); y += 1;
     L('RESTE A PAYER A L\'ATELIER', money(e.reste), true, e.reste > 0.004 ? [180, 30, 30] : [30, 110, 50]);
     if (pay) { y += 2; doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(0);
@@ -172,5 +177,6 @@
   document.addEventListener('input', e => { if (e.target.id === 'ap-montant') majHint(); });
   document.addEventListener('submit', e => { if (e.target.id === 'ap-form') { e.preventDefault(); enregistrer(); } });
   window.loadAteliersPaie = load;
+  document.addEventListener('mariabag:finitions', () => { if ($('#ap-root') && $('#ap-root').innerHTML) render(); });
   document.addEventListener('mariabag:authenticated', () => { load(); });
 })();

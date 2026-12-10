@@ -810,6 +810,7 @@ document.querySelectorAll('[data-at-tab]').forEach(btn => btn.addEventListener('
   if (btn.dataset.atTab === 'productions-pane') { renderAtelierStats(); updateAtelierSelects(); }
   if (btn.dataset.atTab === 'suivi-pane') { updateAtelierSelects(); renderCommandes(); }
   if (btn.dataset.atTab === 'paie-pane' && window.loadAteliersPaie) window.loadAteliersPaie();
+  if (btn.dataset.atTab === 'fin-pane' && window.loadFinitions) window.loadFinitions();
 }));
 $a('#cmd-q')?.addEventListener('input', renderCommandes);
 $a('#cmd-production')?.addEventListener('change', () => { const o = $a('#cmd-cout'); if (o && !curCommande) o.value = ''; if ($a('#cmd-prix') && !curCommande) $a('#cmd-prix').value = ''; majMargeCommande(true); });

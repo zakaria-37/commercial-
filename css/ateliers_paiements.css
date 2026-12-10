@@ -4,3 +4,11 @@
 #ap-root .ap-act{white-space:nowrap}
 #ap-root .ap-help{margin:6px 0 12px;color:var(--mut);font-size:13px;line-height:1.5}
 #ap-root .ap-err{color:var(--r);padding:12px}
+/* Finitions extérieures */
+.fin-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.fin-tools label{display:flex;gap:6px;align-items:center;font-weight:600}
+.fin-tools input,.fin-tools select{width:auto}
+.fin-tbl td.fin-at{vertical-align:top;background:var(--bg2,#faf7f8)}
+.fin-tbl tr.fin-sub td{background:#f5eef0;font-weight:600}
+.fin-tbl tfoot td{border-top:2px solid var(--line)}
+body.theme-dark .fin-tbl td.fin-at,body.theme-dark .fin-tbl tr.fin-sub td{background:rgba(255,255,255,.05)}
