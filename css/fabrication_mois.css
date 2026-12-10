@@ -1,0 +1,29 @@
+/* Fabrication par mois (section Production) */
+.fm-card{margin-top:16px}
+.fm-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.fm-head h2{margin:0}
+.fm-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fm-tools select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card,#fff);font:inherit}
+.fm-seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.fm-seg button{border:0;background:transparent;padding:7px 12px;font:inherit;cursor:pointer;color:inherit}
+.fm-seg button.on{background:#000;color:#fff}
+.fm-kpis{margin:10px 0 6px}
+.fm-bars{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;align-items:end;height:190px;padding:8px 0 0;margin:6px 0}
+.fm-b{display:flex;flex-direction:column;align-items:center;height:100%;min-width:0}
+.fm-b b{font-size:11px;min-height:15px;white-space:nowrap}
+.fm-col{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+.fm-col i{display:block;width:44%;max-width:26px;border-radius:4px 4px 0 0;min-height:0}
+.fm-c{background:#c98fa0}
+.fm-p{background:#ddd}
+.fm-b span{font-size:11px;color:var(--mut);margin-top:4px}
+.fm-leg{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-bottom:8px}
+.fm-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.fm-t{min-width:900px}
+.fm-t td.n,.fm-t th.n,.fm-det td.n,.fm-det th.n{text-align:right}
+.fm-t tfoot td{border-top:2px solid var(--line)}
+.fm-0{color:#bbb}
+.fm-det{margin-top:12px}
+.fm-det summary{cursor:pointer;font-weight:600;padding:6px 0}
+@media (max-width:640px){.fm-bars{height:150px;gap:3px}.fm-b b{font-size:9px}.fm-b span{font-size:9px}}
+body.theme-dark .fm-p{background:#555}
+body.theme-dark .fm-seg button.on{background:#fff;color:#000}
