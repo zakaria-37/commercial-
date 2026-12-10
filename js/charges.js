@@ -398,6 +398,46 @@ async function removeFixe(id) {
 }
 
 /* ---------- Export Excel ---------- */
+/* PDF des charges VARIABLES du mois affiché : détail des saisies + récapitulatif par jour + total */
+function pdfCharges() {
+  if (!(window.jspdf && window.jspdf.jsPDF)) { toastC('Bibliothèque PDF non chargée.'); return; }
+  const mois = moisC(), MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const nomMois = MOIS[+mois.slice(5, 7) - 1] + ' ' + mois.slice(0, 4);
+  const L = CHARGES.filter(c => c.categorie !== CAT_PAIE).sort((a, b) => a.date_charge.localeCompare(b.date_charge) || String(a.created_at).localeCompare(String(b.created_at)));
+  if (!L.length) { toastC('Aucune charge variable en ' + nomMois + '.'); return; }
+  const tot = sumC(L), today = isoC(new Date()), fini = today.slice(0, 7) > mois;
+  const pdfT = t => String(t ?? '').replace(/[  ]/g, ' ').replace(/œ/g, 'oe');
+  const m2 = n => pdfT(moneyC(n));
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), M = 14, W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const T = (t, x, y, o) => doc.text(pdfT(t), x, y, o);
+  if (typeof LOGO_PDF !== 'undefined' && LOGO_PDF) doc.addImage(LOGO_PDF, 'PNG', M, 8, 20, 20);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); T('CHARGES VARIABLES', W - M, 15, { align: 'right' });
+  doc.setFontSize(11); T(nomMois.charAt(0).toUpperCase() + nomMois.slice(1), W - M, 22, { align: 'right' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
+  T(fini ? 'Mois complet' : 'Situation arretee au ' + fdC(today), W - M, 27, { align: 'right' }); doc.setTextColor(0);
+  doc.setDrawColor(180); doc.line(M, 32, W - M, 32);
+  // chiffres clés
+  const jours = [...new Set(L.map(c => c.date_charge))];
+  const big = L.slice().sort((a, b) => Number(b.montant) - Number(a.montant))[0];
+  const box = (x, w, l, v) => { doc.setFillColor(246, 241, 243); doc.roundedRect(x, 37, w, 17, 2, 2, 'F'); doc.setFontSize(8.5); doc.setTextColor(90); T(l, x + 4, 43); doc.setTextColor(0); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); T(v, x + 4, 50.5); doc.setFont('helvetica', 'normal'); };
+  const bw = (W - 2 * M - 8) / 3;
+  box(M, bw, 'Total des charges variables', m2(tot)); box(M + bw + 4, bw, 'Nombre de charges', L.length + ' charges en ' + jours.length + ' jours'); box(M + 2 * (bw + 4), bw, 'Plus grosse charge', m2(big.montant));
+  const st = { margin: { left: M, right: M, bottom: 18 }, theme: 'grid', styles: { fontSize: 9, cellPadding: 2 }, headStyles: { fillColor: [0, 0, 0], textColor: 255 } };
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); T('Detail des charges', M, 63);
+  doc.autoTable(Object.assign({ startY: 66, head: [['Date', 'Jour', 'Designation', 'Montant']],
+    body: L.map(c => [fdC(c.date_charge), jourC(c.date_charge), noteC(c) || c.categorie, m2(c.montant)]).concat([['TOTAL', '', L.length + ' charge(s)', m2(tot)]]).map(r => r.map(pdfT)),
+    columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 24 }, 3: { halign: 'right', cellWidth: 36 } },
+    didParseCell: d => { if (d.section === 'body' && d.row.index === d.table.body.length - 1) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [240, 228, 232]; } } }, st));
+  let y = doc.lastAutoTable.finalY + 9; if (y > H - 60) { doc.addPage(); y = 20; }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); T('Recapitulatif par jour', M, y);
+  const pj = jours.map(d => { const l = L.filter(c => c.date_charge === d); return [fdC(d), jourC(d), String(l.length), m2(sumC(l))]; });
+  doc.autoTable(Object.assign({ startY: y + 3, head: [['Date', 'Jour', 'Nombre', 'Total du jour']], body: pj.concat([['TOTAL', '', String(L.length), m2(tot)]]).map(r => r.map(pdfT)),
+    columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' } },
+    didParseCell: d => { if (d.section === 'body' && d.row.index === d.table.body.length - 1) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [240, 228, 232]; } } }, st));
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120); T('MARIA BAG - Charges variables ' + nomMois + ' - page ' + i + ' / ' + n, W / 2, H - 8, { align: 'center' }); }
+  doc.save('MARIA-BAG_charges-variables_' + mois + '.pdf'); toastC('PDF des charges variables de ' + nomMois + ' téléchargé.');
+}
 function exportCharges() {
   if (typeof XLSX === 'undefined') { toastC('Bibliothèque Excel non chargée.'); return; }
   const mois = moisC();
