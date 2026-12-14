@@ -14,7 +14,7 @@
   // Ordre important pour la restauration (les tables « parents » d'abord)
   var TABLES = ['contacts', 'ateliers', 'employes', 'modeles', 'stock_articles', 'composants',
                 'productions', 'commandes', 'acomptes', 'pointages', 'charges',
-                'produits', 'produit_lignes', 'stock_mouvements', 'charges_fixes', 'pf_mouvements', 'inventaires', 'inventaire_lignes', 'documents', 'document_lignes', 'paiements', 'parametres', 'remises_hs', 'paiements_ateliers', 'credits_employes', 'rendez_vous', 'notes_perso', 'zacksmart_messages', 'credits_tiers', 'caisse'];
+                'produits', 'produit_lignes', 'stock_mouvements', 'charges_fixes', 'pf_mouvements', 'inventaires', 'inventaire_lignes', 'documents', 'document_lignes', 'paiements', 'parametres', 'remises_hs', 'paiements_ateliers', 'credits_employes', 'rendez_vous', 'notes_perso', 'zacksmart_messages', 'credits_tiers', 'caisse', 'bons_sortie', 'magasins', 'commandes_magasin', 'finitions_ateliers'];
   var LAST_KEY = 'mariabag_last_backup';
   var KEEP_FILES = 30;                       // nombre de sauvegardes gardées dans le dossier
   var REMIND_DAYS = 7;
@@ -127,11 +127,31 @@
     if ((await dir.queryPermission(o)) === 'granted') return true;
     return ask ? (await dir.requestPermission(o)) === 'granted' : false;
   }
+  /* Copie datée du jour (une fois par jour). Après un redémarrage, l'ordinateur retire souvent l'autorisation d'écrire
+     dans le dossier : elle ne peut être redemandée qu'après un geste de l'utilisateur. On la redemande donc au premier
+     clic ou à la première touche (sans fenêtre à ouvrir), puis la copie se fait aussitôt. */
+  var attente = false, autoBusy = false;
+  function faitAujourdhui() { return lastBackup() && stamp(new Date(lastBackup())) === stamp(); }
   async function autoDaily() {
-    if (!canFolder) return;
+    if (!canFolder || autoBusy || faitAujourdhui()) return;
     var dir = await getHandle(); if (!dir) return;
-    if (stamp(new Date(lastBackup())) === stamp() && lastBackup()) return;     // déjà fait aujourd'hui
-    if (await perm(dir, false)) { try { await writeToFolder(dir); say('Sauvegarde automatique enregistrée sur le PC'); } catch (e) {} }
+    if (await perm(dir, false)) {
+      autoBusy = true;
+      try { await writeToFolder(dir); say('✔ Sauvegarde automatique du jour enregistrée dans « ' + dir.name + ' »'); }
+      catch (e) { console.warn('Sauvegarde automatique impossible', e); }
+      autoBusy = false; return;
+    }
+    if (attente) return; attente = true;
+    var geste = async function () {
+      document.removeEventListener('pointerdown', geste, true); document.removeEventListener('keydown', geste, true);
+      try {
+        var ok = (await dir.requestPermission({ mode: 'readwrite' })) === 'granted';
+        attente = false;
+        if (ok) { await autoDaily(); writeLive(); }
+        else say('Sauvegarde automatique : autorisez l’accès au dossier « ' + dir.name + ' » (bouton « Sauvegarde » en haut).');
+      } catch (e) { attente = false; }
+    };
+    document.addEventListener('pointerdown', geste, true); document.addEventListener('keydown', geste, true);
   }
 
   /* ---------- fichier toujours à jour (après chaque changement) ---------- */
@@ -154,12 +174,12 @@
     var snap;
     try { snap = JSON.parse(await file.text()); } catch (e) { throw new Error('Fichier illisible (ce n\'est pas un .json valide)'); }
     if (!snap || snap.app !== 'mariabag' || !snap.tables) throw new Error('Ce fichier n\'est pas une sauvegarde Maria Bag');
-    var total = 0;
-    for (var i = 0; i < TABLES.length; i++) {
-      var rows = snap.tables[TABLES[i]]; if (!rows || !rows.length) continue;
+    var total = 0, ordre = TABLES.concat(Object.keys(snap.tables).filter(function (t) { return TABLES.indexOf(t) < 0; }));
+    for (var i = 0; i < ordre.length; i++) {
+      var rows = snap.tables[ordre[i]]; if (!rows || !rows.length) continue;
       for (var k = 0; k < rows.length; k += 200) {
-        var r = await sb.from(TABLES[i]).upsert(rows.slice(k, k + 200), { onConflict: 'id' });
-        if (r.error) throw new Error(TABLES[i] + ' : ' + r.error.message);
+        var r = await sb.from(ordre[i]).upsert(rows.slice(k, k + 200), { onConflict: 'id' });
+        if (r.error) throw new Error(ordre[i] + ' : ' + r.error.message);
       }
       total += rows.length;
     }
@@ -177,15 +197,16 @@
 
   async function openBox() {
     if (document.getElementById('bkBg')) return;
-    var dir = canFolder ? await getHandle() : null;
+    var dir = canFolder ? await getHandle() : null, autorise = dir ? await perm(dir, false).catch(function () { return false; }) : false;
     var bg = document.createElement('div'); bg.id = 'bkBg';
     bg.innerHTML = '<div id="bkBox"><h3>Sauvegarde des données</h3>' +
       '<p>Vos données sont enregistrées <b>sur cet ordinateur</b> (l’application marche sans internet) et envoyées à la base en ligne dès que la connexion est là' +
       (window.LocalDB ? ' — <b>' + (LocalDB.pending() ? LocalDB.pending() + ' changement(s) en attente d’envoi' : 'tout est synchronisé') + '</b>' : '') + '.</p>' +
       '<p>Cette fenêtre en garde aussi une <b>copie en fichier</b> sur le disque, pour ne rien perdre même si le navigateur est réinstallé.</p>' +
       '<div class="st">Dernière sauvegarde : <b>' + fmt(lastBackup()) + '</b><br>' +
-      (canFolder ? 'Dossier automatique : <b>' + (dir ? dir.name : 'non choisi') + '</b>' : 'Dossier automatique : indisponible (utilisez Chrome ou Edge sur PC)') + '</div>' +
+      (canFolder ? 'Dossier automatique : <b>' + (dir ? dir.name : 'non choisi') + '</b>' + (dir ? (autorise ? ' <span style="color:#1a7f37">✔ autorisé</span>' : ' <span style="color:#b00020">⚠ autorisation à confirmer</span>') : '') : 'Dossier automatique : indisponible (utilisez Chrome ou Edge sur PC)') + '</div>' +
       '<button class="bk" id="bkNow">Sauvegarder maintenant (JSON + Excel)</button>' +
+      (dir && !autorise ? '<button class="bk" id="bkPerm">Autoriser le dossier « ' + dir.name + ' » et sauvegarder</button>' : '') +
       (canFolder ? '<button class="bk o" id="bkDir">' + (dir ? 'Changer le dossier automatique' : 'Choisir un dossier automatique (copie à chaque changement + 1 par jour)') + '</button>' : '') +
       '<button class="bk o" id="bkRes">Restaurer depuis un fichier .json</button>' +
       (window.LocalDB && LocalDB.suspendreSync ? '<button class="bk o" id="bkSync">' + (LocalDB.syncSuspendue() ? '▶ Reprendre la synchronisation en ligne' : '⏸ Suspendre la synchronisation en ligne (travailler uniquement sur ce PC)') + '</button>' : '') +
@@ -225,6 +246,15 @@
         busy(false);
       } catch (e) { if (e.name !== 'AbortError') msg('Échec : ' + e.message, true); busy(false); }
     };
+    if ($('#bkPerm')) $('#bkPerm').onclick = async function () {
+      busy(true);
+      try {
+        if (!(await perm(dir, true))) { msg('Autorisation refusée : choisissez à nouveau le dossier avec « Changer le dossier automatique ».', true); busy(false); return; }
+        await writeToFolder(dir); await writeLive();
+        msg('✔ Dossier « ' + dir.name + ' » autorisé : copie du jour enregistrée.'); $('#bkPerm').remove();
+      } catch (e) { msg('Échec : ' + e.message, true); }
+      busy(false);
+    };
     $('#bkRes').onclick = function () { $('#bkFile').click(); };
     $('#bkFile').onchange = async function (ev) {
       var f = ev.target.files[0]; if (!f) return;
@@ -252,13 +282,17 @@
   addButton();
 
   /* ---------- sauvegarde auto + rappel ---------- */
-  setTimeout(async function () {
-    var app = document.getElementById('app');
-    if (!app || app.classList.contains('hide')) return;          // pas encore connecté
-    try { await autoDaily(); } catch (e) {}
+  var connecte = function () { var app = document.getElementById('app'); return app && !app.classList.contains('hide'); };
+  var lancer = function () { if (connecte()) autoDaily().catch(function () {}); };
+  document.addEventListener('mariabag:authenticated', function () { setTimeout(lancer, 3000); });
+  setTimeout(lancer, 6000);
+  setInterval(lancer, 20 * 60000);                                // logiciel laissé ouvert : nouvelle copie au changement de jour
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) lancer(); });
+  setTimeout(function () {
+    if (!connecte()) return;
     var l = lastBackup();
     if (!l || Date.now() - l > REMIND_DAYS * 86400000) {
       if (window.innerWidth > 700) say('Pensez à sauvegarder vos données : bouton « Sauvegarde » en haut.');
     }
-  }, 6000);
+  }, 60000);
 })();
