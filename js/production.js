@@ -120,22 +120,50 @@ function composantsDepuis(produitId, modeleId) {
     ? { modele_id: modeleId, nom: l.designation || 'Finition', unite: 'pcs', quantite: Number(l.quantite) || 1, perte_pct: 0, note: l.note || '', ordre: i, type: 'finition', prix_unitaire: Number(l.prix_unitaire) || 0, article_id: null }
     : { modele_id: modeleId, nom: l.designation || 'Composant', unite: l.unite || 'pcs', quantite: Math.round((Number(l.quantite) || 0) * 10000) / 10000, perte_pct: 0, note: l.note || '', ordre: i, type: 'matiere', prix_unitaire: 0, article_id: l.article_id || null });
 }
+/* Identifiant calculé à partir du contenu : deux appareils qui créent la même ligne créent LA MÊME ligne (pas deux) */
+function idStable(txt) {
+  const h = g => { let a = 0xdeadbeef ^ g, b = 0x41c6ce57 ^ g; for (let i = 0; i < txt.length; i++) { const c = txt.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0'); };
+  const x = h(1) + h(2);
+  return x.slice(0, 8) + '-' + x.slice(8, 12) + '-5' + x.slice(13, 16) + '-a' + x.slice(17, 20) + '-' + x.slice(20, 32);
+}
+const cleComposant = c => [c.modele_id, c.type || 'matiere', c.article_id || String(c.nom || '').trim().toLowerCase(), c.unite || '', Number(c.prix_unitaire) || 0].join('|');
+/* Met les composants d'un modèle à l'identique de « rows » en ne touchant QUE ce qui a changé.
+   (Avant : tout était effacé puis recréé ; deux appareils ouverts se corrigeaient l'un l'autre sans fin.) */
+async function majComposants(modeleId, rows) {
+  const vus = new Set(), voulu = new Map();
+  rows.forEach(r => { const k = cleComposant(r), x = voulu.get(k); if (x) x.quantite = Math.round((x.quantite + r.quantite) * 10000) / 10000; else voulu.set(k, Object.assign({}, r)); });
+  const q = await sb.from('composants').select('*').eq('modele_id', modeleId); if (q.error) return q;
+  const suppr = [];
+  for (const c of q.data || []) {
+    const k = cleComposant(c), r = voulu.get(k);
+    if (!r || vus.has(k)) { suppr.push(c.id); continue; }
+    vus.add(k);
+    if (signatureP([r]) !== signatureP([c])) { const u = await sb.from('composants').update({ nom: r.nom, quantite: r.quantite, perte_pct: r.perte_pct }).eq('id', c.id); if (u.error) return u; }
+  }
+  if (suppr.length) { const d = await sb.from('composants').delete().in('id', suppr); if (d.error) return d; }
+  const neuf = [...voulu].filter(([k]) => !vus.has(k)).map(([k, r]) => Object.assign({ id: idStable('composant|' + k) }, r));
+  return neuf.length ? sb.from('composants').upsert(neuf) : { error: null };
+}
+let attenteAuto = null;
 async function depuisProduits() {
+  // données pas encore relues en ligne depuis l'ouverture : on ne corrige rien à partir d'une copie ancienne
+  if (window.LocalDB && LocalDB.aJour && !LocalDB.aJour()) { clearTimeout(attenteAuto); attenteAuto = setTimeout(() => { if (typeof window.syncProduction === 'function') window.syncProduction(); }, 4000); return false; }
   const pr = await sb.from('produits').select('*'), li = await sb.from('produit_lignes').select('*');
   if (pr.error || li.error) return false;
   PRODS_P = pr.data || []; LIGNES_P = li.data || [];
   let cree = 0, maj = 0;
   for (const p of PRODS_P) {      // chaque produit fini a son modèle ici (même sans coût de revient encore)
     let m = MODELES.find(x => String(x.id) === String(p.modele_id)) || MODELES.find(x => normP(x.nom) === normP(p.nom));
-    if (!m) { const r = await sb.from('modeles').insert([{ nom: p.nom, description: 'Créé depuis Produits (coût de revient)' }]).select(); if (r.error || !r.data) continue; m = r.data[0]; MODELES.push(m); cree++; }
+    if (!m) { const r = await sb.from('modeles').upsert([{ id: idStable('modele|' + normP(p.nom)), nom: p.nom, description: 'Créé depuis Produits (coût de revient)' }]).select(); if (r.error || !r.data) continue; m = r.data[0]; MODELES.push(m); cree++; }
     if (String(p.modele_id) !== String(m.id)) await sb.from('produits').update({ modele_id: m.id }).eq('id', p.id);
     // même nom des deux côtés
     if (String(p.modele_id) === String(m.id) && m.nom !== p.nom && !MODELES.some(x => x !== m && normP(x.nom) === normP(p.nom))) { const r = await sb.from('modeles').update({ nom: p.nom }).eq('id', m.id); if (!r.error) { m.nom = p.nom; maj++; } }
     // SYNCHRONISATION : les composants du modèle suivent toujours les lignes du coût de revient du produit
     const rows = composantsDepuis(p.id, m.id);
     if (rows.length && signatureP(rows) !== signatureP(composantsDe(m.id))) {
-      await sb.from('composants').delete().eq('modele_id', m.id);       // tous les composants du modèle (doublons compris)
-      const r = await sb.from('composants').insert(rows); if (!r.error) maj++;
+      const r = await majComposants(m.id, rows); if (!r.error) maj++;
     }
   }
   if (cree) toastP('Fiche matières : les produits finis du Stock sont dans la liste des modèles.');
@@ -263,8 +291,7 @@ async function enregistrerPack() {
   let m = MODELES.find(x => String(x.id) === String(pack.modele_id)) || MODELES.find(x => normP(x.nom) === normP(pack.nom));
   if (!m) { const rm = await sb.from('modeles').insert([{ nom: pack.nom, description: 'Pack' }]).select(); if (rm.error || !rm.data) { toastP('Erreur : ' + errMsgP(rm.error)); return; } m = rm.data[0]; }
   await sb.from('produits').update({ modele_id: m.id }).eq('id', pack.id);
-  for (const c of COMPOSANTS.filter(c => String(c.modele_id) === String(m.id))) await sb.from('composants').delete().eq('id', c.id);
-  const comp = composantsDepuis(pack.id, m.id); if (comp.length) await sb.from('composants').insert(comp);
+  const comp = composantsDepuis(pack.id, m.id); await majComposants(m.id, comp);
   fermerPack(); selModele = m.id;
   const sans = lignes.filter(l => !LIGNES_P.some(y => String(y.produit_id) === String(l.id) && !y.sous_produit_id)).length;
   toastP('Pack « ' + pack.nom + ' » : ' + comp.length + ' matière(s) regroupée(s) dans une seule fiche.' + (sans ? ' ⚠ ' + sans + ' modèle(s) sans matières : remplissez leur coût de revient (Produits), puis « ↻ Reprendre du produit ».' : ''));
@@ -273,8 +300,7 @@ async function enregistrerPack() {
 async function reprendreDuProduit() {
   const m = modeleCourant(), p = m && produitDuModele(m.id); if (!p) { toastP('Ce modèle n’est lié à aucun produit avec coût de revient.'); return; }
   if (!confirm('Remplacer les composants de « ' + m.nom + ' » par les lignes du coût de revient du produit « ' + p.nom + ' » ?')) return;
-  for (const c of composantsDe(m.id)) await sb.from('composants').delete().eq('id', c.id);
-  const r = await sb.from('composants').insert(composantsDepuis(p.id, m.id));
+  const r = await majComposants(m.id, composantsDepuis(p.id, m.id));
   if (r.error) { toastP('Erreur : ' + errMsgP(r.error)); return; }
   toastP('Composants repris du produit « ' + p.nom + ' ».'); await loadProduction();
 }

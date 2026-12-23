@@ -83,7 +83,7 @@
     if (p.role === 'en_attente') { await remote().auth.signOut(); uncache(); showLogin('Votre compte est créé. Il doit être approuvé par l’administrateur avant l’accès.'); return false; }
     if (p.role === 'desactive') { await remote().auth.signOut(); uncache(); showLogin('Ce compte est désactivé.'); return false; }
     const pr = versProfil(p); cache(pr);
-    try { remote().rpc('touch_login'); } catch (e) {}
+    try { remote().rpc('touch_login').then(() => {}, () => {}); } catch (e) {}
     showApp(pr); return true;
   }
 
@@ -256,7 +256,7 @@
       if (!p || p.role === 'en_attente' || p.role === 'desactive') { await entrer(x.data.user); return; }
       reussi(versProfil(p)); cache(versProfil(p));
       memoriser(em, val, versProfil(p));
-      try { r.rpc('touch_login'); } catch (e2) {}
+      try { r.rpc('touch_login').then(() => {}, () => {}); } catch (e2) {}
     } finally { btn.disabled = false; }
   });
 

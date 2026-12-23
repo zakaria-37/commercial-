@@ -439,7 +439,7 @@
             op.essais = (op.essais || 0) + 1; OUTBOX.push(op);
           } else if (vivant) {
             // la ligne refusée reste sur ce PC : à réessayer ou à abandonner depuis l'indicateur de synchronisation
-            var garde = op.op === 'upsert' && mem(op.t).has(op.id);
+            var garde = op.op === 'upsert' && mem(op.t).has(op.id) && !(op.t === 'composants' && r.error.code === '23505');   // composant déjà créé par un autre appareil : la version en ligne est reprise
             REJECTED = REJECTED.filter(function (x) { return !(x.t === op.t && x.id === op.id); });
             REJECTED.push({ op: op.op, t: op.t, id: op.id, row: clone(mem(op.t).get(op.id)) || null, error: r.error.message, code: r.error.code || '', date: now(), garde: garde });
             console.warn('Maria Bag — changement refusé par Supabase', REJECTED[REJECTED.length - 1]);
@@ -725,6 +725,8 @@
     syncSuspendue: syncOff,
     suspendreSync: function (oui) { try { localStorage.setItem(SYNC_OFF_KEY, oui ? '1' : '0'); } catch (e) {} status(); if (!oui) return sync(true); },
     status: status,
+    // la copie de cet appareil a été relue en ligne depuis l'ouverture (ou il n'y a pas de connexion)
+    aJour: function () { return !remote || syncOff() || !navigator.onLine || (dernierComplet > 0 && !pulling); },
     pending: function () { return OUTBOX.length; },
     rejected: function () { return REJECTED.slice(); },
     onChange: function (f) { listeners.push(f); },
