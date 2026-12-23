@@ -7,6 +7,8 @@
    - MISE À JOUR AUTOMATIQUE : dès qu'Internet est disponible, le logiciel télécharge la dernière
      version de l'application depuis le site en ligne, la garde sur le PC et l'utilise au démarrage
      suivant (ou tout de suite si on accepte de redémarrer). Aucune réinstallation nécessaire.
+   - ENREGISTREMENT AUTOMATIQUE : une copie des données est écrite dans Documents\MARIA BAG\Sauvegardes
+     après chaque changement, sans autorisation ni bouton (voir sauvegarde-pc.js).
    ============================================================ */
 const { app, BrowserWindow, Menu, protocol, net, shell, dialog, ipcMain } = require('electron');
 const path = require('path'), fs = require('fs'), { pathToFileURL } = require('url');
@@ -41,6 +43,19 @@ ipcMain.on('rendre-clavier', () => { if (!win || win.isDestroyed()) return; win.
 // toutes nos boîtes de dialogue rendent aussi le clavier à la page en se fermant
 const montrerMessage = dialog.showMessageBox.bind(dialog);
 dialog.showMessageBox = async (...a) => { try { return await montrerMessage(...a); } finally { if (win && !win.isDestroyed()) { win.focus(); rendreClavier(); } } };
+
+/* Enregistrement automatique sur le disque : demandé par l'application (et par elle seule) */
+let SAUV = null;
+const sauv = () => SAUV || (SAUV = require('./sauvegarde-pc.js')({ dossierReglages: app.getPath('userData'), dossierDefaut: path.join(app.getPath('documents'), 'MARIA BAG', 'Sauvegardes') }));
+const deNous = e => !!e.senderFrame && e.senderFrame.url.startsWith('app://mariabag/');
+ipcMain.handle('sauv-ecrire', (e, txt) => deNous(e) && typeof txt === 'string' ? sauv().ecrire(txt) : null);
+ipcMain.handle('sauv-etat', e => deNous(e) ? sauv().etat() : null);
+ipcMain.handle('sauv-ouvrir', async e => { if (!deNous(e)) return; const d = sauv().etat().dossier; fs.mkdirSync(d, { recursive: true }); await shell.openPath(d); });
+ipcMain.handle('sauv-choisir', async e => {
+  if (!deNous(e)) return null;
+  const r = await dialog.showOpenDialog(win, { title: 'Dossier des sauvegardes', defaultPath: sauv().etat().dossier, properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : sauv().choisir(r.filePaths[0]);
+});
 
 /* Taille et position de la fenêtre gardées d'une ouverture à l'autre */
 const ETAT = () => path.join(app.getPath('userData'), 'fenetre.json');
@@ -127,6 +142,7 @@ function menu() {
   const tpl = [
     { label: 'Fichier', submenu: [
       { label: 'Actualiser', accelerator: 'F5', click: () => win && win.reload() },
+      { label: 'Ouvrir le dossier des sauvegardes', click: () => { const d = sauv().etat().dossier; fs.mkdirSync(d, { recursive: true }); shell.openPath(d); } },
       { label: 'Ouvrir le dossier des données', click: () => shell.openPath(app.getPath('userData')) },
       { type: 'separator' },
       { label: 'Quitter', accelerator: 'Alt+F4', role: 'quit' }

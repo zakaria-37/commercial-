@@ -1,7 +1,7 @@
 /* ============================================================
    MARIA BAG — Sauvegarde sur le disque de l'ordinateur
    - « Sauvegarder maintenant » : un fichier .json (toutes les données) + un classeur Excel
-   - Dossier automatique (Chrome / Edge sur PC) : une copie par jour, sans rien faire,
+   - Logiciel Windows, ou dossier choisi dans Chrome / Edge : une copie par jour, sans rien faire,
      + le fichier « MariaBag_donnees_actuelles.json » réécrit après chaque changement
    - Les données sont lues dans la base locale du PC (js/local-db.js) :
      la sauvegarde marche aussi sans internet
@@ -16,15 +16,18 @@
                 'productions', 'commandes', 'acomptes', 'pointages', 'charges',
                 'produits', 'produit_lignes', 'stock_mouvements', 'charges_fixes', 'pf_mouvements', 'inventaires', 'inventaire_lignes', 'documents', 'document_lignes', 'paiements', 'parametres', 'remises_hs', 'paiements_ateliers', 'credits_employes', 'rendez_vous', 'notes_perso', 'zacksmart_messages', 'credits_tiers', 'caisse', 'bons_sortie', 'magasins', 'commandes_magasin', 'finitions_ateliers'];
   var LAST_KEY = 'mariabag_last_backup';
+  var DIR_KEY = 'mariabag_copie_dossier';     // jour de la dernière copie datée dans le dossier
+  var PC = window.mariabagPC && window.mariabagPC.sauvegarde;      // logiciel Windows (1.1 et plus)
   var KEEP_FILES = 30;                       // nombre de sauvegardes gardées dans le dossier
   var REMIND_DAYS = 7;
-  var canFolder = 'showDirectoryPicker' in window;
+  var canFolder = !PC && 'showDirectoryPicker' in window;
   var LIVE_FILE = 'MariaBag_donnees_actuelles.json';   // toujours à jour, réécrit après chaque changement
 
   /* ---------- petits outils ---------- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function stamp(d) { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function stampTime() { var d = new Date(); return stamp(d) + '_' + pad(d.getHours()) + 'h' + pad(d.getMinutes()); }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function say(t) { try { if (typeof toast === 'function') return toast(t); } catch (e) {} alert(t); }
   function lastBackup() { try { return parseInt(localStorage.getItem(LAST_KEY) || '0', 10); } catch (e) { return 0; } }
   function setLast() { try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch (e) {} }
@@ -127,47 +130,51 @@
     if ((await dir.queryPermission(o)) === 'granted') return true;
     return ask ? (await dir.requestPermission(o)) === 'granted' : false;
   }
-  /* Copie datée du jour (une fois par jour). Après un redémarrage, l'ordinateur retire souvent l'autorisation d'écrire
-     dans le dossier : elle ne peut être redemandée qu'après un geste de l'utilisateur. On la redemande donc au premier
-     clic ou à la première touche (sans fenêtre à ouvrir), puis la copie se fait aussitôt. */
-  var attente = false, autoBusy = false;
-  function faitAujourdhui() { return lastBackup() && stamp(new Date(lastBackup())) === stamp(); }
-  async function autoDaily() {
-    if (!canFolder || autoBusy || faitAujourdhui()) return;
-    var dir = await getHandle(); if (!dir) return;
-    if (await perm(dir, false)) {
-      autoBusy = true;
-      try { await writeToFolder(dir); say('✔ Sauvegarde automatique du jour enregistrée dans « ' + dir.name + ' »'); }
-      catch (e) { console.warn('Sauvegarde automatique impossible', e); }
-      autoBusy = false; return;
+  /* ---------- enregistrement automatique (aucun bouton) ----------
+     - Logiciel Windows : il écrit lui-même dans Documents\MARIA BAG\Sauvegardes, sans autorisation.
+     - Chrome / Edge : écriture dans le dossier choisi. Après un redémarrage le navigateur retire souvent l'autorisation ;
+       elle ne peut être redemandée qu'après un geste : on la redemande au premier clic, même si une copie a déjà été faite. */
+  var attente = false, refuse = false, liveTimer = null, liveBusy = false, encore = false, probleme = '';
+  function copieDuJourFaite() { try { return localStorage.getItem(DIR_KEY) === stamp(); } catch (e) { return false; } }
+  async function writeLive() {
+    if (liveBusy) { encore = true; return; }          // un changement pendant l'écriture : on réécrit juste après
+    liveBusy = true;
+    try {
+      if (PC) {
+        var r = await PC.ecrire(JSON.stringify(await snapshot()));
+        if (r && r.erreur) throw new Error(r.erreur);
+        if (r && !r.ignore) { probleme = ''; setLast(); }
+      } else if (canFolder) {
+        var dir = await getHandle();
+        if (dir && await perm(dir, false)) {
+          if (!copieDuJourFaite()) { await writeToFolder(dir); try { localStorage.setItem(DIR_KEY, stamp()); } catch (e) {} }
+          var snap = await snapshot(), fh = await dir.getFileHandle(LIVE_FILE, { create: true });
+          var w = await fh.createWritable(); await w.write(jsonBlob(snap)); await w.close();
+          probleme = ''; setLast();
+        } else if (dir) demanderAcces(dir);
+      }
+    } catch (e) {
+      console.warn('Enregistrement automatique impossible', e);
+      if (!probleme) say('⚠ Copie automatique sur le PC impossible : ' + (e.message || e) + '. Vos données restent enregistrées dans l’application.');
+      probleme = String(e.message || e);
     }
-    if (attente) return; attente = true;
+    liveBusy = false;
+    if (encore) { encore = false; planifier(); }
+  }
+  function planifier() { clearTimeout(liveTimer); liveTimer = setTimeout(writeLive, PC ? 2500 : 8000); }
+  function demanderAcces(dir) {
+    if (attente || refuse) return; attente = true;
     var geste = async function () {
       document.removeEventListener('pointerdown', geste, true); document.removeEventListener('keydown', geste, true);
       try {
-        var ok = (await dir.requestPermission({ mode: 'readwrite' })) === 'granted';
-        attente = false;
-        if (ok) { await autoDaily(); writeLive(); }
-        else say('Sauvegarde automatique : autorisez l’accès au dossier « ' + dir.name + ' » (bouton « Sauvegarde » en haut).');
+        var ok = (await dir.requestPermission({ mode: 'readwrite' })) === 'granted'; attente = false;
+        if (ok) writeLive();
+        else { refuse = true; say('Copie automatique arrêtée : autorisez le dossier « ' + dir.name + ' » (bouton « Sauvegarde » en haut).'); }
       } catch (e) { attente = false; }
     };
     document.addEventListener('pointerdown', geste, true); document.addEventListener('keydown', geste, true);
   }
-
-  /* ---------- fichier toujours à jour (après chaque changement) ---------- */
-  var liveTimer = null, liveBusy = false;
-  async function writeLive() {
-    if (!canFolder || liveBusy) return;
-    var dir = await getHandle(); if (!dir || !(await perm(dir, false))) return;
-    liveBusy = true;
-    try {
-      var snap = await snapshot();
-      var fh = await dir.getFileHandle(LIVE_FILE, { create: true });
-      var w = await fh.createWritable(); await w.write(jsonBlob(snap)); await w.close();
-    } catch (e) { console.warn('Copie sur le disque impossible', e); }
-    liveBusy = false;
-  }
-  if (window.LocalDB) LocalDB.onChange(function () { clearTimeout(liveTimer); liveTimer = setTimeout(writeLive, 8000); });
+  if (window.LocalDB) LocalDB.onChange(planifier);
 
   /* ---------- restauration ---------- */
   async function restore(file) {
@@ -197,17 +204,21 @@
 
   async function openBox() {
     if (document.getElementById('bkBg')) return;
+    var pc = PC ? await PC.etat().catch(function () { return null; }) : null;
     var dir = canFolder ? await getHandle() : null, autorise = dir ? await perm(dir, false).catch(function () { return false; }) : false;
     var bg = document.createElement('div'); bg.id = 'bkBg';
     bg.innerHTML = '<div id="bkBox"><h3>Sauvegarde des données</h3>' +
       '<p>Vos données sont enregistrées <b>sur cet ordinateur</b> (l’application marche sans internet) et envoyées à la base en ligne dès que la connexion est là' +
       (window.LocalDB ? ' — <b>' + (LocalDB.pending() ? LocalDB.pending() + ' changement(s) en attente d’envoi' : 'tout est synchronisé') + '</b>' : '') + '.</p>' +
-      '<p>Cette fenêtre en garde aussi une <b>copie en fichier</b> sur le disque, pour ne rien perdre même si le navigateur est réinstallé.</p>' +
-      '<div class="st">Dernière sauvegarde : <b>' + fmt(lastBackup()) + '</b><br>' +
-      (canFolder ? 'Dossier automatique : <b>' + (dir ? dir.name : 'non choisi') + '</b>' + (dir ? (autorise ? ' <span style="color:#1a7f37">✔ autorisé</span>' : ' <span style="color:#b00020">⚠ autorisation à confirmer</span>') : '') : 'Dossier automatique : indisponible (utilisez Chrome ou Edge sur PC)') + '</div>' +
-      '<button class="bk" id="bkNow">Sauvegarder maintenant (JSON + Excel)</button>' +
+      '<div class="st" id="bkSt">' + (pc || autorise ? (probleme || (pc && pc.erreur) ? '<b style="color:#b00020">⚠ Copie automatique en échec : ' + esc(probleme || pc.erreur) + '</b>' : '<b style="color:#1a7f37">✔ Enregistrement automatique actif</b><br>Une copie est écrite sur le PC après chaque changement. Vous n’avez rien à faire.')
+        : '<b style="color:#b00020">⚠ Copie automatique sur le disque : pas active</b>') + '<br>Dernière copie : <b>' + fmt(pc ? pc.dernier : lastBackup()) + '</b><br>' +
+      (pc ? 'Dossier : <b>' + esc(pc.dossier) + '</b>' : '') +
+      (canFolder ? 'Dossier automatique : <b>' + (dir ? dir.name : 'non choisi') + '</b>' + (dir ? (autorise ? ' <span style="color:#1a7f37">✔ autorisé</span>' : ' <span style="color:#b00020">⚠ autorisation à confirmer</span><br>Dans le message du navigateur, choisissez <b>« Autoriser à chaque visite »</b> : il ne le redemandera plus.') : '') : pc ? '' : 'Dossier automatique : indisponible (utilisez le logiciel Windows, Chrome ou Edge)') + '</div>' +
+      (window.mariabagPC && !PC ? '<p>💡 La version <b>1.1.0</b> du logiciel Windows enregistre toute seule, sans autorisation. Installez-la une fois par-dessus celle-ci : vos données sont conservées.</p>' : '') +
       (dir && !autorise ? '<button class="bk" id="bkPerm">Autoriser le dossier « ' + dir.name + ' » et sauvegarder</button>' : '') +
       (canFolder ? '<button class="bk o" id="bkDir">' + (dir ? 'Changer le dossier automatique' : 'Choisir un dossier automatique (copie à chaque changement + 1 par jour)') + '</button>' : '') +
+      (pc ? '<button class="bk o" id="bkOuv">Ouvrir le dossier des sauvegardes</button><button class="bk o" id="bkPcDir">Changer de dossier</button>' : '') +
+      '<button class="bk o" id="bkNow">Copie à emporter (JSON + Excel, pour clé USB)</button>' +
       '<button class="bk o" id="bkRes">Restaurer depuis un fichier .json</button>' +
       (window.LocalDB && LocalDB.suspendreSync ? '<button class="bk o" id="bkSync">' + (LocalDB.syncSuspendue() ? '▶ Reprendre la synchronisation en ligne' : '⏸ Suspendre la synchronisation en ligne (travailler uniquement sur ce PC)') + '</button>' : '') +
       '<input type="file" id="bkFile" accept=".json,application/json" hidden>' +
@@ -227,13 +238,17 @@
     };
     bg.addEventListener('click', function (e) { if (e.target === bg) close(); });
 
+    if (pc) {
+      $('#bkOuv').onclick = function () { PC.ouvrir(); };
+      $('#bkPcDir').onclick = async function () { var r = await PC.choisir(); if (!r) return; await writeLive(); close(); openBox(); };
+    }
     $('#bkNow').onclick = async function () {
       busy(true); msg('Sauvegarde en cours…');
       try {
         var n = await backupNow(true);
         var d = canFolder ? await getHandle() : null;
-        if (d && await perm(d, true)) { await writeToFolder(d); await writeLive(); }
-        msg('✔ ' + n + ' enregistrements sauvegardés. Fichiers dans votre dossier Téléchargements.');
+        if (PC || (d && await perm(d, true))) await writeLive();
+        msg('✔ ' + n + ' enregistrements sauvegardés. Fichiers dans ' + (PC ? 'le dossier choisi.' : 'votre dossier Téléchargements.'));
       } catch (e) { msg('Échec : ' + e.message, true); }
       busy(false);
     };
@@ -241,7 +256,7 @@
       try {
         var d = await window.showDirectoryPicker({ mode: 'readwrite', id: 'mariabag' });
         await setHandle(d); busy(true); msg('Première copie en cours…');
-        await writeToFolder(d); await writeLive();
+        refuse = false; await writeToFolder(d); await writeLive();
         msg('✔ Dossier « ' + d.name + ' » activé : le fichier ' + LIVE_FILE + ' est mis à jour après chaque changement, et une copie datée est faite chaque jour.');
         busy(false);
       } catch (e) { if (e.name !== 'AbortError') msg('Échec : ' + e.message, true); busy(false); }
@@ -250,7 +265,7 @@
       busy(true);
       try {
         if (!(await perm(dir, true))) { msg('Autorisation refusée : choisissez à nouveau le dossier avec « Changer le dossier automatique ».', true); busy(false); return; }
-        await writeToFolder(dir); await writeLive();
+        refuse = false; await writeToFolder(dir); await writeLive();
         msg('✔ Dossier « ' + dir.name + ' » autorisé : copie du jour enregistrée.'); $('#bkPerm').remove();
       } catch (e) { msg('Échec : ' + e.message, true); }
       busy(false);
@@ -283,11 +298,11 @@
 
   /* ---------- sauvegarde auto + rappel ---------- */
   var connecte = function () { var app = document.getElementById('app'); return app && !app.classList.contains('hide'); };
-  var lancer = function () { if (connecte()) autoDaily().catch(function () {}); };
+  var lancer = function () { if (connecte()) writeLive(); };
   document.addEventListener('mariabag:authenticated', function () { setTimeout(lancer, 3000); });
   setTimeout(lancer, 6000);
   setInterval(lancer, 20 * 60000);                                // logiciel laissé ouvert : nouvelle copie au changement de jour
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) lancer(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { if (liveTimer && connecte()) { clearTimeout(liveTimer); writeLive(); } } else lancer(); });
   setTimeout(function () {
     if (!connecte()) return;
     var l = lastBackup();
