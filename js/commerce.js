@@ -36,6 +36,14 @@
     if (doc.statut === 'facture') return { l: 'Facturé', c: 'g' };
     return doc.type === 'bon_livraison' ? { l: 'Livré', c: 'b' } : { l: 'Reçu', c: 'g' };
   }
+  /* Bon qui n'a plus aucun mouvement de stock (suppression interrompue…) : il reste dans la liste mais ne compte ni dans le stock ni dans le compte du contact */
+  function sansStock(d) {
+    if (!isBon(d.type) || d.statut === 'annulee') return false;
+    const mp = window.PFAPI ? PFAPI.mouvements() : [], ms = window.StockAPI ? StockAPI.mouvements() : [], mk = marqueBon(d.type, d.numero);
+    const lg = lignesDe(d.id).filter(l => num(l.quantite) > 0 && (l.produit_id || l.article_id));
+    if (!lg.length || (lg.some(l => l.produit_id) && !mp.length) || (lg.some(l => l.article_id) && !ms.length)) return false;      // stock pas encore chargé
+    return !mp.some(m => m.note === mk) && !ms.some(m => m.note === mk);
+  }
   const STATUTS_DEVIS = { brouillon: 'Brouillon', envoye: 'Envoyé', accepte: 'Accepté', refuse: 'Refusé', facture: 'Facturé' };
 
   let DOCS = [], LIGS = [], ENT = {}, ENTID = null, err = '';
@@ -166,7 +174,7 @@
     h += liste.length ? '<div class="tw"><table class="iv-tbl"><thead><tr><th>N°</th><th>Date</th><th>' + T.cible + '</th><th class="n">Total TTC</th>' + (type === 'facture' || isBon(type) ? '<th class="n iv-opt">Payé</th>' : '') + '<th>État</th></tr></thead><tbody>' +
       liste.map(d => { const t = totaux(d, lignesDe(d.id)), e = type === 'facture' ? etatFacture(d) : type === 'bon_commande' ? etatBC(d) : isBon(type) ? etatBon(d) : { l: STATUTS_DEVIS[d.statut] || d.statut, c: d.statut === 'accepte' || d.statut === 'facture' ? 'g' : d.statut === 'refuse' ? 'r' : 'o' };
         return '<tr class="row" data-open="' + esc(d.id) + '"><td><b>' + esc(d.numero) + '</b></td><td>' + fd(d.date_doc) + '</td><td>' + esc(nomDoc(d) || '—') + '</td><td class="n"><b>' + money(t.ttc) + '</b></td>' +
-          (type === 'facture' || isBon(type) ? '<td class="n iv-opt">' + money(payeDoc(d)) + '</td>' : '') + '<td><span class="cm-bdg ' + e.c + '">' + e.l + '</span>' + (isBon(type) && d.statut !== 'annulee' && t.ttc > 0 ? ' <span class="cm-bdg ' + etatFacture(d).c + '">' + (etatFacture(d).l === 'Payée' ? 'Payé' : etatFacture(d).l === 'Partiellement payée' ? 'Partiellement payé' : 'Reste ' + money(etatFacture(d).reste)) + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+          (type === 'facture' || isBon(type) ? '<td class="n iv-opt">' + money(payeDoc(d)) + '</td>' : '') + '<td><span class="cm-bdg ' + e.c + '">' + e.l + '</span>' + (sansStock(d) ? ' <span class="cm-bdg r" title="Ce bon n’est ni dans le stock ni dans le compte du contact. Ouvrez-le : supprimez-le s’il est faux, ou enregistrez-le pour remettre son stock.">⚠ Sans stock</span>' : '') + (isBon(type) && d.statut !== 'annulee' && t.ttc > 0 ? ' <span class="cm-bdg ' + etatFacture(d).c + '">' + (etatFacture(d).l === 'Payée' ? 'Payé' : etatFacture(d).l === 'Partiellement payée' ? 'Partiellement payé' : 'Reste ' + money(etatFacture(d).reste)) + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
       : '<div class="iv-empty">Aucun document. Cliquez sur « ' + T.btn + ' ».</div>';
     return h + '</div>';
   }
@@ -855,7 +863,8 @@
       const mb = mk ? [...(window.PFAPI ? PFAPI.mouvements().filter(m => m.note === mk) : []), ...(window.StockAPI ? StockAPI.mouvements().filter(m => m.note === mk) : [])] : [];
       const mr = d.type === 'bon_commande' && window.StockAPI ? StockAPI.mouvements().filter(m => m.note === 'Réception ' + d.numero) : [];
       const net = mf.reduce((s, m) => s - (Number(m.quantite) || 0), 0);
-      if (!confirm('Supprimer définitivement ' + TYPES[d.type].l.toLowerCase() + ' ' + d.numero + ' ?' + (mf.length ? '\n\nLe stock revient comme avant : ' + nf(net, 0) + ' pièce(s) remises en stock et livraison(s) annulée(s).' : '') + (mr.length ? '\n\nLes ' + mr.length + ' réception(s) en stock seront annulées : le stock revient comme avant.' : '') + (mb.length ? '\n\nLes ' + mb.length + ' mouvement(s) de stock de ce bon seront annulés : le stock revient comme avant.' : '') + (lp.length ? '\n\nLes ' + lp.length + ' paiement(s) rattaché(s) (' + money(p) + ') seront aussi supprimés : le solde du contact est recalculé.' : ''))) return;
+      const lg = lignesDe(d.id), detail = '\n\n' + [fd(d.date_doc), nomDoc(d)].filter(Boolean).join(' · ') + '\n' + lg.slice(0, 6).map(l => '• ' + l.designation + ' : ' + nf(num(l.quantite), 2) + ' × ' + money(l.prix_unitaire)).join('\n') + (lg.length > 6 ? '\n… et ' + (lg.length - 6) + ' autre(s) ligne(s)' : '') + '\nTotal : ' + money(totaux(d, lg).ttc);
+      if (!confirm('Supprimer définitivement ' + TYPES[d.type].l.toLowerCase() + ' ' + d.numero + ' ?' + detail + (mf.length ? '\n\nLe stock revient comme avant : ' + nf(net, 0) + ' pièce(s) remises en stock et livraison(s) annulée(s).' : '') + (mr.length ? '\n\nLes ' + mr.length + ' réception(s) en stock seront annulées : le stock revient comme avant.' : '') + (mb.length ? '\n\nLes ' + mb.length + ' mouvement(s) de stock de ce bon seront annulés : le stock revient comme avant.' : '') + (lp.length ? '\n\nLes ' + lp.length + ' paiement(s) rattaché(s) (' + money(p) + ') seront aussi supprimés : le solde du contact est recalculé.' : ''))) return;
       for (const x of lp) { const r = await sb.from('paiements').delete().eq('id', x.id); if (r.error) { say('Erreur paiement : ' + r.error.message); return; } }
       if (lp.length && window.PayAPI) await PayAPI.load();
       if (mf.length) { const r = await PFAPI.annulerPar(m => m.reference === d.numero && String(m.note || '').startsWith('Facture ' + d.numero)); if (r.error) { say('Erreur stock : ' + r.error.message); return; } }
@@ -1004,5 +1013,5 @@
 
   window.loadCommerce = load;
   window.cmRender = () => { if (!ed) render(); };
-  window.CommerceAPI = { load, facturerCommande, montantLettres, totaux, etatFacture, docs: () => DOCS, lignesDe };
+  window.CommerceAPI = { load, facturerCommande, montantLettres, totaux, etatFacture, docs: () => DOCS, lignesDe, sansStock };
 })();

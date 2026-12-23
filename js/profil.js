@@ -61,10 +61,9 @@
 
   async function charger(id) {
     const c = contacts().find(x => String(x.id) === String(id)); if (!c) return null;
-    try { if (window.CommerceAPI && !CommerceAPI.docs().length) await CommerceAPI.load(true); } catch (e) {}
+    try { if (window.CommerceAPI) await CommerceAPI.load(!CommerceAPI.docs().length); } catch (e) {}      // toujours relu : un bon supprimé ou modifié disparaît aussitôt du compte
     try { if (window.PayAPI) await PayAPI.load(); } catch (e) {}
-    try { if (window.PFAPI && !PFAPI.produits().length) await PFAPI.load(); } catch (e) {}
-    try { if (window.StockAPI && !StockAPI.list().length) await StockAPI.load(); } catch (e) {}
+    try { if (window.PFAPI) await PFAPI.load(); else if (window.StockAPI) await StockAPI.load(); } catch (e) {}
     try { const r = await sb.from('credits_tiers').select('*').eq('contact_id', id); CR = r.error ? [] : (r.data || []); } catch (e) { CR = []; }
     const k = 'c:' + id, ops = (window.PartAPI ? PartAPI.ops({}) : []).filter(o => o.key === k);
     const ventes = ops.filter(o => o.sens === 'vente'), achats = ops.filter(o => o.sens === 'achat');
@@ -78,6 +77,10 @@
 
   // les crédits vont dans le compte client (ou fournisseur si ce n'est pas un client)
   const avecCredits = sens => CR.length > 0 && (sens === 'client' ? P.client : !P.client);
+  // numéro du bon ou de la facture d'où vient la ligne : un clic l'ouvre
+  const lienDoc = ref => { const d = ref && P.docs.find(x => x.numero === ref); return d ? ' <button type="button" class="pr-lien" data-prdoc="' + esc(d.id) + '" data-prtype="' + esc(d.type) + '" title="Ouvrir ' + esc(d.numero) + '">' + esc(d.numero) + '</button>' : ''; };
+  // bons présents dans Commerce mais sans mouvement de stock : ils ne sont pas dans ce compte
+  const alerteBons = () => { const l = window.CommerceAPI && CommerceAPI.sansStock ? P.docs.filter(CommerceAPI.sansStock) : []; return l.length ? '<div class="pr-alerte">⚠ <b>' + (l.length > 1 ? 'Ces bons ne sont' : 'Ce bon n’est') + ' pas compté' + (l.length > 1 ? 's' : '') + ' dans le compte</b>, car ' + (l.length > 1 ? 'leur' : 'son') + ' stock a été annulé :' + l.map(d => lienDoc(d.numero) + ' ' + fd(d.date_doc) + ' · ' + money(CommerceAPI.totaux(d, CommerceAPI.lignesDe(d.id)).ttc)).join(' ; ') + '. Ouvrez-le : supprimez-le s’il est faux, ou enregistrez-le pour remettre son stock.</div>' : ''; };
   /* Relevé : opérations datées ; « débit » augmente ce que la personne nous doit (client) ou ce que nous lui devons (fournisseur) */
   function releve(sens) {
     const cl = sens === 'client', L = [];
@@ -216,12 +219,12 @@
     h += '<div class="at-tabs pr-tabs">' + T.map(t => '<button type="button" data-prt="' + t[0] + '" class="' + (onglet === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div><div class="pr-body">';
     const table = (head, rows, vide) => rows.length ? '<div class="tw"><table class="iv-tbl"><thead><tr>' + head.map(x => '<th' + (/^n:/.test(x) ? ' class="n"' : '') + '>' + x.replace(/^n:/, '') + '</th>').join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' : '<div class="iv-empty">' + vide + '</div>';
     if (onglet === 'releve') {
-      h += '<div class="pr-per"><b>Période</b><label>Du <input type="date" id="pr-du" value="' + esc(perDu) + '"></label><label>Au <input type="date" id="pr-au" value="' + esc(perAu) + '"></label>' +
+      h += alerteBons() + '<div class="pr-per"><b>Période</b><label>Du <input type="date" id="pr-du" value="' + esc(perDu) + '"></label><label>Au <input type="date" id="pr-au" value="' + esc(perAu) + '"></label>' +
         (perDu || perAu ? '<button type="button" class="btn s" data-pr="tout">Tout afficher</button><small>Relevé ' + esc(txtPer()) + ' · le bouton « Relevé PDF » imprime seulement le détail du compte pour cette période</small>' : '<small>Choisissez une date pour un relevé à partir de ce jour (avec le solde reporté)</small>') + '</div>';
       [P.client ? 'client' : null, P.four ? 'fournisseur' : null].filter(Boolean).forEach(s => {
         const L = periode(releve(s)), cl = s === 'client';
         h += '<h3>' + (cl ? 'Compte client' : 'Compte fournisseur') + (avecCredits(s) ? ' <small class="pr-cr-n">— crédits (prêts) inclus : le solde est la position globale</small>' : '') + '</h3>' + table(['Date', (cl ? 'Modèle' : 'Produit') + ' / opération', 'n:Quantité', 'n:Prix unité', 'n:Prix total', 'n:' + (cl ? 'Versé' : 'Payé'), 'n:Solde'],
-          L.map(x => x.report ? '<tr class="pr-rep"><td>' + fd(x.d) + '</td><td colspan="5"><i>' + esc(x.op) + '</i></td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>' : '<tr><td>' + fd(x.d) + '</td><td>' + (x.qte ? '<b>' + esc(x.op) + '</b>' : esc(x.op)) + '</td><td class="n">' + esc(x.qte || '') + '</td><td class="n">' + (x.pu != null ? money(x.pu) : '') + '</td><td class="n">' + (x.debit ? money(x.debit) : x.qte && x.credit ? '− ' + money(x.credit) : '') + '</td><td class="n">' + (x.credit && !x.qte ? '<span class="' + (x.cred ? 'pr-moins' : 'py-av') + '">' + money(x.credit) + '</span>' : '') + '</td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>'), 'Aucune opération.');
+          L.map(x => x.report ? '<tr class="pr-rep"><td>' + fd(x.d) + '</td><td colspan="5"><i>' + esc(x.op) + '</i></td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>' : '<tr><td>' + fd(x.d) + '</td><td>' + (x.qte ? '<b>' + esc(x.op) + '</b>' : esc(x.op)) + lienDoc(x.ref) + '</td><td class="n">' + esc(x.qte || '') + '</td><td class="n">' + (x.pu != null ? money(x.pu) : '') + '</td><td class="n">' + (x.debit ? money(x.debit) : x.qte && x.credit ? '− ' + money(x.credit) : '') + '</td><td class="n">' + (x.credit && !x.qte ? '<span class="' + (x.cred ? 'pr-moins' : 'py-av') + '">' + money(x.credit) + '</span>' : '') + '</td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>'), 'Aucune opération.');
       });
       if (!P.client && !P.four) h += '<div class="iv-empty">Aucune vente ni achat pour ce contact.</div>';
     }

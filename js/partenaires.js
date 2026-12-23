@@ -291,7 +291,7 @@
         // quantité dans l'unité d'achat (rouleaux, bobines, cartons…) et prix de cette unité
         const cnd = StockAPI.aCond(a), nb = cnd ? Number(m.quantite) / StockAPI.condQte(a) : Number(m.quantite);
         const qteA = cnd ? (Math.round(nb * 100) / 100).toLocaleString('fr-FR') + ' ' + StockAPI.plur(a.cond_nom, nb) : /^(m|cm|mm|kg|g|l|ml|pcs|pc)$/i.test(a.unite || '') ? StockAPI.fmtQty(a, Number(m.quantite)).main : (Math.round(nb * 100) / 100).toLocaleString('fr-FR') + ' ' + StockAPI.plur(a.unite, nb);
-        ops.push({ sens: 'achat', date: String(m.date_mvt || ''), key: k.key, id: k.id, nom: k.nom || 'Fournisseur non indiqué', libelle: a.nom, qte: qteA, nb, pu: pu > 0 ? pu : null, montant: unit * Number(m.quantite), ref: m.reference || '', sansPrix: !(pu > 0) });
+        ops.push({ sens: 'achat', date: String(m.date_mvt || ''), key: k.key, id: k.id, nom: k.nom || 'Fournisseur non indiqué', libelle: a.nom, qte: qteA, nb, pu: pu > 0 ? pu : null, montant: unit * Number(m.quantite), ref: (/^Bon de réception (\S+)$/.exec(String(m.note || '')) || [])[1] || m.reference || '', t: m.created_at || '', sansPrix: !(pu > 0) });
       });
     }
     if (window.PFAPI) {
@@ -303,7 +303,7 @@
         const d = bons.find(x => x.numero === String(m.note).slice(BR.length)); if (!d || !d.contact_id) return;      // fabrication interne : pas un achat
         const p = prods.get(String(m.produit_id)), k = cle({ contact_id: d.contact_id, fournisseur: d.contact_nom }, 'fournisseur', 'Fournisseur');
         const q = Number(m.quantite) || 0, pu = Number(m.prix_achat) || 0;
-        ops.push({ sens: 'achat', date: String(m.date_mvt || ''), key: k.key, id: k.id, nom: k.nom || 'Fournisseur non indiqué', libelle: (p ? p.nom : 'Produit fini') + ' (' + d.numero + ')', qte: num(q) + ' pcs', montant: pu * q, sansPrix: !(pu > 0) });
+        ops.push({ sens: 'achat', date: String(m.date_mvt || ''), key: k.key, id: k.id, nom: k.nom || 'Fournisseur non indiqué', libelle: (p ? p.nom : 'Produit fini') + ' (' + d.numero + ')', qte: num(q) + ' pcs', montant: pu * q, ref: d.numero, t: m.created_at || '', sansPrix: !(pu > 0) });
       });
       PFAPI.mouvements().forEach(m => {
         if ((m.type !== 'livraison' && m.type !== 'retour') || !ok(m.date_mvt)) return;
