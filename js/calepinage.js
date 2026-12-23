@@ -144,7 +144,7 @@
     for (const l of lignes) {
       const m = resultatDe(l.gabarits, p); if (m == null) continue;
       const q = r4(m); if (Math.abs(q - Number(l.quantite || 0)) < 0.00005) continue;
-      const gab = { ...l.gabarits, resultat: { ...l.gabarits.resultat, m_piece: q, le: new Date().toISOString().slice(0, 10) } };
+      const gab = { ...l.gabarits, resultat: { ...l.gabarits.resultat, m_piece: q, le: new Date().toLocaleDateString('sv') } };
       const r = await sb.from('produit_lignes').update({ quantite: q, gabarits: gab }).eq('id', l.id).select();
       if (!r.error) { Object.assign(l, r.data && r.data[0] ? r.data[0] : { quantite: q, gabarits: gab }); n++; }
     }
@@ -171,7 +171,7 @@
   /* applique / enregistre le résultat (ligne enregistrée ou formulaire) */
   async function terminer(ctx, gab, m, appliquer, bg) {
     const { l, opts } = ctx;
-    if (appliquer) gab.resultat = { m_piece: r4(m), le: new Date().toISOString().slice(0, 10) };
+    if (appliquer) gab.resultat = { m_piece: r4(m), le: new Date().toLocaleDateString('sv') };
     if (opts.onApply) {
       if (appliquer) opts.onApply(gab.resultat.m_piece, gab); else if (opts.onSave) opts.onSave(gab);
       bg.remove(); return;

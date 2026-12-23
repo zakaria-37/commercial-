@@ -71,7 +71,7 @@
     const fac = docs.filter(d => d.type === 'facture' && d.statut !== 'annulee').sort((a, b) => String(b.date_doc).localeCompare(String(a.date_doc)));
     let t = '== FACTURES ET VENTES ==\n';
     if (!fac.length) return t + 'Aucune facture enregistrée dans la plateforme.\n';
-    const an = new Date().getFullYear(), mois = new Date().toISOString().slice(0, 7);
+    const an = new Date().getFullYear(), mois = new Date().toLocaleDateString('sv').slice(0, 7);
     const sum = l => l.reduce((s, d) => s + ttc(d), 0), imp = fac.map(d => ({ d, e: CommerceAPI.etatFacture(d) })).filter(x => (x.e.reste || 0) > 0.004);
     t += 'Factures : ' + fac.length + ' ; facturé en ' + an + ' : ' + f2(sum(fac.filter(d => String(d.date_doc).startsWith(String(an))))) + ' DA TTC ; ce mois-ci : ' + f2(sum(fac.filter(d => String(d.date_doc).startsWith(mois)))) + ' DA TTC.\n';
     t += 'Impayées ou partiellement payées : ' + imp.length + ', reste à encaisser ' + f2(imp.reduce((s, x) => s + x.e.reste, 0)) + ' DA.\n';
@@ -102,7 +102,7 @@
   function sectionEmployes(tk) {
     if (!admin()) return '== EMPLOYÉS ==\nLes salaires sont réservés à l\'administrateur : tu n\'as pas le droit de donner de chiffres de paie. Dis-le poliment.\n';
     if (typeof EMPLOYES === 'undefined' || !EMPLOYES.length) return '== EMPLOYÉS ==\nAucun employé enregistré.\n';
-    const mois = (typeof curMonth === 'function') ? curMonth() : new Date().toISOString().slice(0, 7);
+    const mois = (typeof curMonth === 'function') ? curMonth() : new Date().toLocaleDateString('sv').slice(0, 7);
     const m = tk.length ? EMPLOYES.filter(e => matchTxt(tk, [e.nom, e.prenom, e.poste].join(' '))) : [];
     const lst = (m.length ? m : EMPLOYES).slice(0, 25);
     let t = '== EMPLOYÉS (mois affiché dans la page Employés : ' + mois + ') ==\nRÈGLE ABSOLUE : « le salaire » d\'un employé = SALAIRE FINAL À PAYER = paie des heures normales (jusqu\'à 19h) − acomptes − retenue de crédit personnel. Les heures supplémentaires sont gardées à part par l\'employeur : ne les ajoute JAMAIS au salaire et ne calcule aucun « total brut » avec elles. Donne en premier le SALAIRE FINAL.\n';

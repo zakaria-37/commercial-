@@ -388,7 +388,7 @@
     ops.forEach(o => { const x = g.get(o.key + o.sens) || { Contact: o.nom, Type: o.sens === 'vente' ? 'Client' : 'Fournisseur', Opérations: 0, 'Chiffre d’affaires (DA)': 0 }; x.Opérations++; x['Chiffre d’affaires (DA)'] += Math.round(o.montant * 100) / 100; g.set(o.key + o.sens, x); });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...g.values()].sort((a, b) => b['Chiffre d’affaires (DA)'] - a['Chiffre d’affaires (DA)'])), 'Par contact');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ops.sort((a, b) => b.date.localeCompare(a.date)).map(o => ({ Date: fd(o.date), Type: o.sens === 'vente' ? 'Vente' : 'Achat', Contact: o.nom, 'Produit / article': o.libelle, Quantité: o.qte, 'Montant (DA)': Math.round(o.montant * 100) / 100, Référence: o.ref }))), 'Opérations');
-    XLSX.writeFile(wb, 'chiffre-affaires-' + new Date().toISOString().slice(0, 10) + '.xlsx');
+    XLSX.writeFile(wb, 'chiffre-affaires-' + new Date().toLocaleDateString('sv') + '.xlsx');
   }
 
   function render() {

@@ -502,7 +502,7 @@
     const st = await synchroniserStock(infoSuppr);
     await synchroniserCash();
     await load(true); ed = { doc: Object.assign({}, docById(id)), lignes: lignesDe(id).map(x => Object.assign({}, x)), supprimes: [] };
-    if (!silencieux && sb0) say(TYPES[d.type].l + ' enregistré : ' + d.numero + ' · stock mis à jour' + (sb0.n ? ' (' + sb0.n + ' ligne(s))' : '') + (sb0.echecs.length ? ' · ⚠ ' + sb0.echecs.join(' ; ') : '') + (sb0.passe ? ' · stock non modifié' : ''));
+    if (!silencieux && sb0) say(TYPES[d.type].l + ' enregistré : ' + d.numero + (sb0.n ? ' · stock mis à jour (' + sb0.n + ' ligne(s))' : sb0.passe ? '' : ' · ⚠ stock non modifié : aucun produit du stock choisi dans les lignes') + (sb0.echecs.length ? ' · ⚠ ' + sb0.echecs.join(' ; ') : '') + (sb0.passe ? ' · stock non modifié' : ''));
     else if (!silencieux) say(TYPES[d.type].l + ' enregistré' + (d.type === 'facture' ? 'e' : '') + ' : ' + d.numero + (st && (st.sorti || st.rendu) ? ' · stock : ' + (st.sorti ? '−' + st.sorti + ' pcs sorties' : '') + (st.sorti && st.rendu ? ', ' : '') + (st.rendu ? '+' + st.rendu + ' pcs remises' : '') : '') + (st && st.echecs && st.echecs.length ? ' · ⚠ ' + st.echecs.join(' ; ') : '') + (st && st.passe ? ' · stock non modifié' : ''));
     render(); return true;
   }
@@ -936,13 +936,14 @@
       '<label>Quantité reçue *<input id="nv-qte" type="number" min="0" step="any" inputmode="decimal" required value="1"></label>' +
       '<label class="nv-a">Catégorie<select id="nv-cat" data-nocherche="1">' + cats.map(c => '<option>' + esc(c.k) + '</option>').join('') + '</select></label>' +
       '<label class="nv-a">Unité<select id="nv-uni" data-nocherche="1">' + ['m', 'pcs', 'kg', 'bobine', 'rouleau', 'paquet', 'sachet', 'l'].map(u => '<option>' + u + '</option>').join('') + '</select></label>' +
-      '<label>Prix unitaire d’achat (DA)<input id="nv-pu" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></label></div>' +
+      '<label>Prix unitaire d’achat (DA)<input id="nv-pu" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></label>' +
+      '<label class="nv-p">Prix de vente (DA)<input id="nv-pv" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Facultatif"></label></div>' +
       '<div id="nv-msg" class="cm-nv-p" style="color:#b00020"></div>' +
       '<div class="at-actions"><button class="btn p" type="submit">Ajouter au stock</button><button class="btn" type="button" id="nv-x">Annuler</button></div></form>';
     document.body.appendChild(bg);
     const $n = q => bg.querySelector(q), fermer = v => { bg.remove(); resolve(v); };
     $n('#nv-nom').value = nomTape || '';
-    const majType = () => { const c = $n('input[name=nvt]:checked'), a = !!c && c.value === 'a'; bg.querySelectorAll('.nv-a').forEach(x => x.style.display = a ? '' : 'none'); };
+    const majType = () => { const c = $n('input[name=nvt]:checked'), a = !!c && c.value === 'a'; bg.querySelectorAll('.nv-a').forEach(x => x.style.display = a ? '' : 'none'); $n('.nv-p').style.display = a ? 'none' : ''; };
     const majUni = () => { const c = cats.find(x => x.k === $n('#nv-cat').value); if (c && c.unite) $n('#nv-uni').value = c.unite; };
     bg.querySelectorAll('input[name=nvt]').forEach(r => r.addEventListener('change', majType)); $n('#nv-cat').addEventListener('change', majUni);
     $n('#nv-cat').value = cats.some(c => c.k === 'Autre') ? 'Autre' : cats[0].k; majUni(); majType();
@@ -955,7 +956,7 @@
       const typ = $n('input[name=nvt]:checked');
       if (!typ) { $n('#nv-msg').textContent = 'Choisissez : Produit fini (à vendre) ou Élément (matière).'; return; }
       const nom = $n('#nv-nom').value.trim().replace(/\s+/g, ' '), estA = typ.value === 'a';
-      const qte = Math.max(0, num($n('#nv-qte').value)), pu = Math.max(0, num($n('#nv-pu').value)), ref = $n('#nv-ref').value.trim();
+      const qte = Math.max(0, num($n('#nv-qte').value)), pu = Math.max(0, num($n('#nv-pu').value)), ref = $n('#nv-ref').value.trim(), pv = Math.max(0, num($n('#nv-pv').value));
       if (!nom) { $n('#nv-msg').textContent = 'Indiquez le nom.'; return; }
       const btn = $n('button[type=submit]'); btn.disabled = true; $n('#nv-msg').textContent = '';
       try {
@@ -975,8 +976,13 @@
           const ex = (window.PFAPI ? PFAPI.produits() : []).find(x => norm(x.nom) === norm(nom));
           let id = ex && ex.id;
           if (!id) {
-            const r = await sb.from('produits').insert([{ nom, prix_achat: pu }]).select();
+            const r = await sb.from('produits').insert([Object.assign({ nom, prix_achat: pu }, pv ? { prix_vente: pv } : {})]).select();
             if (r.error) throw r.error; id = r.data[0].id;
+          } else if (pv && Number(ex.prix_vente) !== pv) {        // produit déjà connu : le prix de vente saisi ici est repris
+            const u = await sb.from('produits').update({ prix_vente: pv }).eq('id', id);
+            if (u.error) throw u.error;
+          }
+          if (!ex || pv) {
             if (window.PFAPI) await PFAPI.load();
             document.dispatchEvent(new Event('mariabag:pf')); document.dispatchEvent(new Event('mariabag:produits'));
           }

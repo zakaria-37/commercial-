@@ -657,7 +657,7 @@ async function envoyerAuMagasinier() {
   if (deja && !confirm('Un bon « ' + ref + ' » existe déjà (' + (deja.statut === 'valide' ? 'validé' : 'à préparer') + '). En créer un autre avec le même numéro ?')) return;
   if (!confirm('Envoyer le bon ' + ref + ' au magasinier ?\n\n' + fmtN(b.N, 0) + ' × ' + b.m.nom + (b.atelier ? ' → ' + b.atelier : '') + '\n' + lignes.map(l => '• ' + l.nom + ' : ' + l.txt).join('\n') +
     (exclus.length ? '\n\nNon inclus : ' + exclus.join(', ') : '') + '\n\nLe stock sera sorti quand le magasinier validera le bon.')) return;
-  const r = await BonsSortie.creer({ numero: ref, date_bon: b.date || new Date().toISOString().slice(0, 10), modele_id: b.m.id, modele_nom: b.m.nom, quantite: b.N, atelier: b.atelier || '', chef: b.chef || '', lignes });
+  const r = await BonsSortie.creer({ numero: ref, date_bon: b.date || new Date().toLocaleDateString('sv'), modele_id: b.m.id, modele_nom: b.m.nom, quantite: b.N, atelier: b.atelier || '', chef: b.chef || '', lignes });
   if (r.error) { toastP('Erreur : ' + (r.error.message || r.error)); return; }
   toastP('📦 Bon ' + ref + ' envoyé au magasinier (section « Bons de sortie »).');
   $p('#pr-bon').value = ref.replace(/(\d+)$/, n => String(parseInt(n, 10) + 1).padStart(n.length, '0'));

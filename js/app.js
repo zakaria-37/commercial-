@@ -386,3 +386,27 @@ const BADCOLS = "Colonnes non reconnues. La première ligne doit contenir des en
 document.addEventListener('mariabag:authenticated', () => { if (!loaded) loadContacts() }, { once: false });
 // Si la session est déjà ouverte au rechargement de la page, l'évènement a pu partir avant ce script
 if (!$('#app').classList.contains('hide') && !loaded) loadContacts();
+/* ---------- Confort d'utilisation : messages toujours visibles, double-clic, erreurs imprévues ---------- */
+(function () {
+  // Les messages étaient dans les pages, donc parfois cachés derrière une fenêtre ou dans une page masquée
+  ['toast', 'toastA', 'toastE', 'toastC', 'toastS', 'toastP', 'toastD'].forEach(id => { const e = document.getElementById(id); if (!e) return; e.setAttribute('role', 'status'); e.setAttribute('aria-live', 'polite'); document.body.appendChild(e); });
+
+  // Double-clic sur un bouton d'enregistrement : une seule saisie
+  const DELAI = 900, MOTS = /^\W*(enregistrer|valider|confirmer|créer|payer|encaisser)/i;
+  const vus = new WeakMap();
+  const double = el => { const t = vus.get(el) || 0, n = Date.now(); if (n - t < DELAI) return true; vus.set(el, n); return false; };
+  document.addEventListener('submit', e => { if (double(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button'); if (!b || b.type === 'submit' || !MOTS.test(b.textContent.trim())) return;
+    if (double(b)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+
+  // Erreur imprévue : le dire au lieu de ne rien faire (une fois toutes les 30 s au plus)
+  let dernier = 0;
+  const signaler = m => {
+    m = String(m || ''); if (/ResizeObserver|Script error|AbortError|NotAllowedError|fetch|network|load failed/i.test(m) || Date.now() - dernier < 30000) return;
+    dernier = Date.now(); toast('Un problème est survenu : la dernière action n’a peut-être pas abouti. Actualisez la page si cela se répète.');
+  };
+  window.addEventListener('error', e => { if (e.error) signaler(e.message); });
+  window.addEventListener('unhandledrejection', e => signaler(e.reason && ((e.reason.name || '') + ' ' + (e.reason.message || e.reason))));
+})();

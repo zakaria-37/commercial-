@@ -121,7 +121,7 @@
 
   /* Création depuis la Production */
   async function creer(b) {
-    const r = await sb.from('bons_sortie').insert([Object.assign({ statut: 'a_preparer', cree_par: qui(), date_bon: new Date().toISOString().slice(0, 10) }, b)]).select();
+    const r = await sb.from('bons_sortie').insert([Object.assign({ statut: 'a_preparer', cree_par: qui(), date_bon: new Date().toLocaleDateString('sv') }, b)]).select();
     if (r.error) return { error: r.error };
     await load(); return { bon: r.data && r.data[0] };
   }

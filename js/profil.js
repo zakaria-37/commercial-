@@ -126,14 +126,14 @@
     h.innerHTML = (cl ? 'Ce client vous doit actuellement ' : 'Vous devez actuellement à ce fournisseur ') + '<b>' + money(s) + '</b>' + (m > 0 ? ' → après ce versement : <b>' + money(r2(s - m)) + '</b>' + (s - m < -0.004 ? ' (avance)' : '') : '');
   }
   function ouvrirVers() {
-    VF = { sens: sensDefaut(), date: new Date().toISOString().slice(0, 10), mode: 'especes', montant: '', ref: '', note: '', docId: '' };
+    VF = { sens: sensDefaut(), date: new Date().toLocaleDateString('sv'), mode: 'especes', montant: '', ref: '', note: '', docId: '' };
     onglet = 'versements'; afficher(); hintVers();
     setTimeout(() => { const i = $('#pr-vm'); if (i) { i.scrollIntoView({ block: 'center', behavior: 'smooth' }); i.focus({ preventScroll: true }); } }, 60);
   }
   async function saveVers() {
     lireVers(); const m = r2(Number(String(VF.montant).replace(',', '.')) || 0), c = P.c;
     if (!(m > 0)) { say('Indiquez un montant supérieur à 0.'); $('#pr-vm') && $('#pr-vm').focus(); return; }
-    const r = await sb.from('paiements').insert([{ date_paiement: VF.date || new Date().toISOString().slice(0, 10), sens: VF.sens, contact_id: c.id, contact_nom: lbl(c), montant: m, mode: VF.mode || 'especes', reference: String(VF.ref || '').trim(), note: String(VF.note || '').trim(), document_id: VF.docId || null }]);
+    const r = await sb.from('paiements').insert([{ date_paiement: VF.date || new Date().toLocaleDateString('sv'), sens: VF.sens, contact_id: c.id, contact_nom: lbl(c), montant: m, mode: VF.mode || 'especes', reference: String(VF.ref || '').trim(), note: String(VF.note || '').trim(), document_id: VF.docId || null }]);
     if (r.error) { say('Erreur : ' + r.error.message); return; }
     VF = null; if (window.PayAPI) await PayAPI.load();
     say('✔ Versement enregistré : ' + money(m));
@@ -153,7 +153,7 @@
   async function regler(sens) {
     const cl = sens === 'client', s = cl ? P.sc : P.sf, v = r2(s ? s.solde : 0);
     if (Math.abs(v) < 0.005) return;
-    const c = P.c, nom = lbl(c), sensPay = cl ? 'encaissement' : 'reglement', today = new Date().toISOString().slice(0, 10);
+    const c = P.c, nom = lbl(c), sensPay = cl ? 'encaissement' : 'reglement', today = new Date().toLocaleDateString('sv');
     if (v > 0) {
       if (!confirm((cl ? 'Enregistrer un versement reçu de ' : 'Enregistrer un versement fait de ') + money(v) + ' (espèces) pour solder le compte de « ' + nom + ' » ?')) return;
       const r = await sb.from('paiements').insert([{ date_paiement: today, sens: sensPay, contact_id: c.id, contact_nom: nom, montant: v, mode: 'especes', reference: '', note: 'Règlement du solde' }]);

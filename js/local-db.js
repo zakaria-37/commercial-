@@ -94,6 +94,7 @@
   var MEM = {};                 // { table: Map(id -> ligne) }
   var OUTBOX = [];              // changements à envoyer : { op: 'upsert'|'delete', t, id }
   var REJECTED = [];            // changements refusés par Supabase (affichés dans l'indicateur)
+  var ENVOI = [];               // changements en cours d'envoi (à ne pas confondre avec une modification faite pendant l'envoi)
   var META = { lastPull: 0, lastPush: 0 };
   var idb = null, remote = null, flushing = false, pulling = false, lastError = '';
   TABLES.forEach(function (t) { MEM[t] = new Map(); });
@@ -115,7 +116,14 @@
   }
   function isMissingTable(e) {
     var m = (e && e.message) || '';
-    return /schema cache|does not exist|Could not find|relation/i.test(m);
+    return /^(42P01|42703|PGRST204|PGRST205)$/.test((e && e.code) || '') || /schema cache|does not exist|Could not find the/i.test(m);
+  }
+  // Panne passagère du serveur (surcharge, maintenance, session à renouveler) : on garde le changement et on réessaie plus tard
+  function isTransient(r) {
+    var c = (r.error && r.error.code) || '', st = Number(r.status) || 0;
+    if (/^(08|53|57|40)/.test(c) || /^PGRST(00|3)/.test(c) || /jwt/i.test((r.error && r.error.message) || '')) return true;
+    if (/^[0-9A-Z]{5}$/.test(c)) return false;                                  // vrai refus de la base
+    return st === 401 || st === 408 || st === 429 || st >= 500;
   }
   // Compare deux lignes sur le fond (pas le format) : 19:00 = 19:00:00, 5 = "5.00", dates de mise à jour ignorées
   function norm(v) {
@@ -178,7 +186,7 @@
         (puts || []).forEach(function (x) { st.put(x[1], key(x[0], x[1].id)); });
         (dels || []).forEach(function (x) { st.delete(key(x[0], x[1])); });
         var m = tx.objectStore('meta');
-        m.put(OUTBOX, 'outbox'); m.put(REJECTED.slice(-50), 'rejected'); m.put(META, 'info');
+        m.put(OUTBOX, 'outbox'); m.put(REJECTED, 'rejected'); m.put(META, 'info');
         tx.oncomplete = function () { res(); };
         tx.onerror = tx.onabort = function () { console.error('Enregistrement local impossible', tx.error); res(); };
       });
@@ -195,6 +203,12 @@
       all.rows.forEach(function (r) { mem(r[0]).set(String(r[1].id), r[1]); });
       OUTBOX = (all.meta.outbox || []).filter(function (o) { return TABLES.indexOf(o.t) >= 0; });   // changements d'une table retirée de la plateforme : abandonnés
       REJECTED = all.meta.rejected || [];
+      // changements refusés gardés sur ce PC : nouvel essai à chaque ouverture (le motif a pu disparaître)
+      REJECTED = REJECTED.filter(function (r) {
+        if (!r.garde || TABLES.indexOf(r.t) < 0) return !r.garde;
+        if (mem(r.t).has(r.id) && !OUTBOX.some(function (o) { return o.t === r.t && o.id === r.id; })) OUTBOX.push({ op: 'upsert', t: r.t, id: r.id, solo: true });
+        return false;
+      }).slice(-50);
       META = Object.assign(META, all.meta.info || {});
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     } catch (e) {
@@ -367,11 +381,13 @@
   function queue(op, t, id) {
     id = String(id);
     if (op === 'upsert') {
-      if (OUTBOX.some(function (o) { return o.op === 'upsert' && o.t === t && o.id === id; })) return;   // déjà en attente : la version la plus récente partira
+      // déjà en attente : la version la plus récente partira — sauf si l'ancienne est justement en train de partir
+      if (OUTBOX.some(function (o) { return o.op === 'upsert' && o.t === t && o.id === id && ENVOI.indexOf(o) < 0; })) return;
     } else {
       // la ligne est supprimée : inutile d'envoyer ses anciennes modifications
       OUTBOX = OUTBOX.filter(function (o) { return !(o.t === t && o.id === id); });
     }
+    REJECTED = REJECTED.filter(function (r) { return !(r.garde && r.t === t && r.id === id); });   // ligne corrigée ou supprimée : l'ancien refus n'a plus d'objet
     OUTBOX.push({ op: op, t: t, id: id });
   }
   // Barrière d'accès : tant qu'aucun compte n'est connecté (mode « compte obligatoire »), on n'envoie ni ne télécharge rien.
@@ -388,15 +404,15 @@
     if (!(await allowed())) return;
     flushing = true; status();
     var blocked = {}, stop = false;
+    var retirer = function (g) { OUTBOX = OUTBOX.filter(function (o) { return g.indexOf(o) < 0; }); };
     try {
-      var i = 0;
-      while (i < OUTBOX.length && !stop) {
-        var op = OUTBOX[i];
-        if (blocked[op.t]) { i++; continue; }
+      while (!stop) {
+        var i = 0; while (i < OUTBOX.length && blocked[OUTBOX[i].t]) i++;
+        if (i >= OUTBOX.length) break;
+        var op = OUTBOX[i], group = [op], k = i + 1;
         // regroupe les envois consécutifs du même type sur la même table (jusqu'à 200)
-        var group = [op], k = i + 1;
-        if (!op.solo) while (k < OUTBOX.length && group.length < 200 && OUTBOX[k].t === op.t && OUTBOX[k].op === op.op) group.push(OUTBOX[k++]);
-        var r;
+        if (!op.solo) while (k < OUTBOX.length && group.length < 200 && OUTBOX[k].t === op.t && OUTBOX[k].op === op.op && !OUTBOX[k].solo) group.push(OUTBOX[k++]);
+        var r; ENVOI = group;
         try {
           if (op.op === 'upsert') {
             var rows = group.map(function (g) { return mem(g.t).get(g.id); }).filter(Boolean);
@@ -405,27 +421,31 @@
             r = await remote.from(op.t).delete().in('id', group.map(function (g) { return g.id; }));
           }
         } catch (e) { r = { error: { message: String(e && e.message || e) } }; }
+        finally { ENVOI = []; }
 
         if (r.error) {
           if (isNetworkError(r.error)) { lastError = 'Connexion impossible'; stop = true; break; }
+          if (isTransient(r)) { lastError = 'Serveur momentanément indisponible : nouvel essai automatique'; stop = true; break; }
           if (isMissingTable(r.error)) {
             blocked[op.t] = true;
             lastError = 'Table « ' + op.t + ' » absente de Supabase : exécutez le fichier supabase/*.sql correspondant.';
-            i++; continue;
-          }
-          if (group.length > 1) {
-            // un élément du groupe pose problème : on réessaie un par un
-            var single = group.map(function (g) { return { op: g.op, t: g.t, id: g.id, solo: true }; });
-            OUTBOX.splice.apply(OUTBOX, [i, group.length].concat(single));
             continue;
           }
-          // la ligne refusée est gardée ici (avec son contenu) pour ne rien perdre
-          REJECTED.push({ op: op.op, t: op.t, id: op.id, row: clone(mem(op.t).get(op.id)) || null, error: r.error.message, date: now() });
-          console.warn('Maria Bag — changement refusé par Supabase', REJECTED[REJECTED.length - 1]);
-          lastError = 'Refusé par Supabase (' + op.t + ') : ' + r.error.message;
-          OUTBOX.splice(i, 1);
+          if (group.length > 1) { group.forEach(function (g) { g.solo = true; }); continue; }   // un élément pose problème : on réessaie un par un
+          var vivant = OUTBOX.indexOf(op) >= 0;                                                  // supprimé ou remplacé pendant l'envoi ?
+          retirer([op]);
+          if (vivant && r.error.code === '23503' && op.op === 'upsert' && (op.essais || 0) < 3 && OUTBOX.length) {
+            // la fiche liée n'est pas encore partie : cette ligne repasse derrière
+            op.essais = (op.essais || 0) + 1; OUTBOX.push(op);
+          } else if (vivant) {
+            // la ligne refusée reste sur ce PC : à réessayer ou à abandonner depuis l'indicateur de synchronisation
+            var garde = op.op === 'upsert' && mem(op.t).has(op.id);
+            REJECTED = REJECTED.filter(function (x) { return !(x.t === op.t && x.id === op.id); });
+            REJECTED.push({ op: op.op, t: op.t, id: op.id, row: clone(mem(op.t).get(op.id)) || null, error: r.error.message, code: r.error.code || '', date: now(), garde: garde });
+            console.warn('Maria Bag — changement refusé par Supabase', REJECTED[REJECTED.length - 1]);
+          }
         } else {
-          OUTBOX.splice(i, group.length);
+          retirer(group);
           META.lastPush = Date.now();
         }
         await persist([], []);
@@ -434,36 +454,75 @@
     } finally { flushing = false; status(); }
   }
 
+  // Lit une table en ligne. Mode léger : seulement « id + date de modification », puis les lignes qui ont changé.
+  async function lireTable(t, leger) {
+    var lire = async function (cols) {
+      var all = [], from = 0;
+      for (;;) {
+        var r;
+        try { r = await remote.from(t).select(cols).order('id', { ascending: true }).range(from, from + PAGE - 1); }
+        catch (e) { r = { error: { message: String(e && e.message || e) } }; }
+        if (r.error) return r;
+        all = all.concat(r.data || []);
+        if (!r.data || r.data.length < PAGE) return { data: all };
+        from += PAGE;
+      }
+    };
+    var M = mem(t), ids = {}, i;
+    if (leger && M.size > 60) {
+      var l = await lire('id,updated_at');
+      if (!l.error) {
+        var voulu = [];
+        l.data.forEach(function (x) {
+          var id = String(x.id), o = M.get(id); ids[id] = 1;
+          if (!o || !x.updated_at || Date.parse(o.updated_at) !== Date.parse(x.updated_at)) voulu.push(x.id);
+        });
+        if (voulu.length <= 400) {
+          var rows = [];
+          for (i = 0; i < voulu.length; i += 100) {
+            var q; try { q = await remote.from(t).select('*').in('id', voulu.slice(i, i + 100)); } catch (e) { q = { error: { message: String(e && e.message || e) } }; }
+            if (q.error) return q;
+            rows = rows.concat(q.data || []);
+          }
+          return { rows: rows, ids: ids, total: l.data.length };
+        }
+      } else if (isNetworkError(l.error)) return l;
+    }
+    var c = await lire('*'); if (c.error) return c;
+    ids = {}; c.data.forEach(function (x) { ids[String(x.id)] = 1; });
+    return { rows: c.data, ids: ids, total: c.data.length };
+  }
+
   // Récupère toutes les données de Supabase (les autres appareils)
   /* force = resynchronisation complète : la copie de l'appareil devient exactement celle de la base
      (seuls les changements de cet appareil pas encore envoyés sont gardés) */
-  async function pull(first, force) {
+  var pullEnCours = null, dernierComplet = 0;
+  function pull(first, force) {
+    if (pullEnCours) return force ? pullEnCours.then(function () { return pull(first, force); }) : pullEnCours;
+    var p = pullReel(first, force);
+    pullEnCours = p; var fin = function () { pullEnCours = null; }; p.then(fin, fin);
+    return p;
+  }
+  async function pullReel(first, force) {
     if (!remote || pulling || !navigator.onLine) return false;
     if (!(await allowed())) return false;
     pulling = true; status();
     var changedAny = false, protege = [];
+    var complet = first || force || Date.now() - dernierComplet > 30 * 60000;     // relecture complète toutes les 30 min, légère entre-temps
     try {
       for (var ti = 0; ti < TABLES.length; ti++) {
-        var t = TABLES[ti], all = [], from = 0, failed = false;
-        for (;;) {
-          var r;
-          try { r = await remote.from(t).select('*').range(from, from + PAGE - 1); }
-          catch (e) { r = { error: { message: String(e && e.message || e) } }; }
-          if (r.error) {
-            if (isNetworkError(r.error)) { lastError = 'Connexion impossible'; return changedAny; }
-            failed = true; break;                     // table absente : on garde les données locales
-          }
-          all = all.concat(r.data || []);
-          if (!r.data || r.data.length < PAGE) break;
-          from += PAGE;
+        var t = TABLES[ti], lu = await lireTable(t, !complet);
+        if (lu.error) {
+          if (isNetworkError(lu.error)) { lastError = 'Connexion impossible'; return changedAny; }
+          continue;                                    // table absente ou illisible : on garde les données locales
         }
-        if (failed) continue;
         // lignes modifiées sur ce PC pendant le téléchargement : la version locale est gardée
         var pending = {};
         OUTBOX.forEach(function (o) { if (o.t === t) pending[o.id] = o.op; });
-        var M = mem(t), seen = {}, puts = [], dels = [];
-        all.forEach(function (row) {
-          var id = String(row.id); seen[id] = 1;
+        REJECTED.forEach(function (o) { if (o.garde && o.t === t) pending[o.id] = 'refus'; });
+        var M = mem(t), seen = lu.ids, puts = [], dels = [];
+        lu.rows.forEach(function (row) {
+          var id = String(row.id);
           if (pending[id]) return;
           var old = M.get(id);
           if (old && JSON.stringify(old) === JSON.stringify(row)) return;
@@ -473,12 +532,12 @@
         // PROTECTION : si la base en ligne renvoie beaucoup moins de lignes que ce PC (incident, projet restauré vide,
         // accès refusé…), on n'efface RIEN ici. Seules quelques suppressions faites sur un autre appareil sont reprises.
         var absents = []; M.forEach(function (row, id) { if (!seen[id] && !pending[id]) absents.push(id); });
-        if (!force && absents.length && ((!all.length) || (absents.length > 5 && absents.length > M.size * 0.3))) {
+        if (!force && absents.length && ((!lu.total) || (absents.length > 5 && absents.length > M.size * 0.3))) {
           protege.push(t + ' (' + absents.length + ')');
         } else absents.forEach(function (id) { M.delete(id); dels.push([t, id]); changedAny = true; });
         if (puts.length || dels.length) await persist(puts, dels);
       }
-      META.lastPull = Date.now();
+      META.lastPull = Date.now(); if (complet) dernierComplet = Date.now();
       if (protege.length) { lastError = 'La base en ligne contient moins de données que ce PC — rien n’a été effacé sur ce PC (' + protege.join(', ') + ')'; console.warn('Maria Bag —', lastError); }
       await persist([], []);
       if (!first && changedAny) refreshScreens();
@@ -503,7 +562,8 @@
   }
   async function resyncComplete() {
     if (!remote || !navigator.onLine) return { ok: false, raison: 'hors ligne' };
-    await ready; await flush();
+    await ready; if (syncing) await syncing;
+    await flush();
     await pull(false, true);
     refreshScreens(); status();
     return { ok: true, attente: OUTBOX.length };
@@ -517,8 +577,9 @@
     syncing = (async function () {
       try {
         await ready;
+        if (pullEnCours) await pullEnCours;            // premier chargement en cours : on n'envoie pas en même temps
         await flush();
-        if (withPull && !OUTBOX.length) await pull(false);
+        if (withPull) await pull(false);               // les lignes encore en attente sur ce PC sont protégées
         await resyncDemandee();
       } catch (e) { console.error(e); }
       finally { syncing = null; status(); }
@@ -527,13 +588,15 @@
   }
 
   /* ---------- Réaffichage après réception de nouvelles données ---------- */
-  var refreshTimer = null;
+  var refreshTimer = null, derniereTouche = 0;
+  document.addEventListener('input', function () { derniereTouche = Date.now(); }, true);
   function refreshScreens() {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(function () {
       var app = document.getElementById('app');
       if (!app || app.classList.contains('hide')) return;
-      if (document.querySelector('#m.on, #m.show, #bkBg')) return;     // fenêtre ouverte : pas de rechargement sous les doigts
+      // fenêtre ouverte ou saisie en cours : on attend, sans oublier le rafraîchissement
+      if (document.querySelector('#m.on, #m.show, #bkBg, #refusBg') || Date.now() - derniereTouche < 5000) { refreshTimer = setTimeout(refreshScreens, 3000); return; }
       ['loadContacts', 'loadAteliers', 'loadProductions', 'loadCommandes', 'loadEmployes', 'loadCharges', 'loadProduction', 'loadProduits', 'loadStock', 'loadPF', 'loadInventaire', 'loadPaiements', 'loadCommerce']
         .forEach(function (f) { try { if (typeof window[f] === 'function') window[f](); } catch (e) {} });
     }, 300);
@@ -551,11 +614,50 @@
     else if (syncOff()) { setSync('warn', 'Local uniquement' + (n ? ' · ' + n + ' en attente' : '')); title += ' Synchronisation en ligne suspendue (Sauvegarde › Reprendre) : tout fonctionne sur ce PC.'; }
     else if (!navigator.onLine) { setSync('warn', 'Hors ligne' + (n ? ' · ' + n + ' en attente' : '')); title += ' Pas d’internet : les changements seront envoyés à la base en ligne au retour de la connexion.'; }
     else if (flushing || pulling) { setSync('warn', 'Synchronisation…'); }
+    else if (REJECTED.some(function (r) { return r.garde; })) { setSync('err', REJECTED.filter(function (r) { return r.garde; }).length + ' refusé(s) — cliquez'); }
     else if (lastError) { setSync('err', n ? n + ' non envoyé' + (n > 1 ? 's' : '') : 'À vérifier'); title += ' ' + lastError; }
     else if (n) { setSync('warn', n + ' en attente'); }
     else { setSync('ok', 'Synchronisé'); title += ' Copie en ligne à jour' + (META.lastPull ? ' (' + new Date(META.lastPull).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ')' : '') + '.'; }
-    if (REJECTED.length) title += ' ' + REJECTED.length + ' changement(s) refusé(s) par Supabase — voir la console.';
     if (txt) txt.title = title + ' Cliquez pour synchroniser maintenant.';
+  }
+
+  /* ---------- Changements refusés par la base en ligne : réessayer ou abandonner ---------- */
+  var NOMS = { contacts: 'Contact', ateliers: 'Atelier', employes: 'Employé', modeles: 'Modèle', stock_articles: 'Article de stock', composants: 'Composant', productions: 'Production', commandes: 'Commande', acomptes: 'Acompte', pointages: 'Pointage', charges: 'Charge', produits: 'Produit', produit_lignes: 'Ligne de produit', stock_mouvements: 'Mouvement de stock', charges_fixes: 'Charge fixe', pf_mouvements: 'Mouvement de produit fini', documents: 'Document', document_lignes: 'Ligne de document', paiements: 'Versement', credits_tiers: 'Crédit', credits_employes: 'Crédit employé', bons_sortie: 'Bon de sortie', magasins: 'Magasin', finitions_ateliers: 'Finition' };
+  function motif(r) {
+    var c = r.code || '', m = r.error || '';
+    if (c === '23505' || /duplicate key/i.test(m)) return 'existe déjà en ligne (même nom ou même numéro)';
+    if (c === '23503' || /foreign key/i.test(m)) return 'liée à une fiche qui n’existe plus en ligne';
+    if (c === '42501' || /row-level security|permission/i.test(m)) return 'votre compte n’a pas le droit de faire ce changement';
+    if (c === '23502' || c === '23514') return 'une information obligatoire est vide ou incorrecte';
+    return m || 'motif inconnu';
+  }
+  function resume(r) {
+    var o = r.row || {};
+    var t = [o.numero || o.commande_numero || o.reference, o.nom || o.designation || o.contact_nom || o.client_nom || o.libelle || o.categorie, o.montant != null ? o.montant + ' DA' : (o.quantite != null ? 'qté ' + o.quantite : ''), o.date_doc || o.date_paiement || o.date_mvt || o.date_charge || o.date_pointage].filter(Boolean).join(' · ');
+    return (NOMS[r.t] || r.t) + (t ? ' : ' + t : '');
+  }
+  function ouvrirRefus() {
+    var L = REJECTED.filter(function (r) { return r.garde; });
+    var old = document.getElementById('refusBg'); if (old) old.remove();
+    if (!L.length) return;
+    var h = function (x) { return String(x).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+    var bg = document.createElement('div'); bg.id = 'refusBg';
+    bg.style.cssText = 'position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px';
+    bg.innerHTML = '<div role="dialog" aria-label="Changements non envoyés" class="card" style="max-width:560px;width:100%;max-height:85vh;overflow:auto;margin:0"><h3 style="margin:0 0 6px">Changements non envoyés</h3><p style="margin:0 0 10px;font-size:14px">Ces saisies sont gardées sur cet appareil, mais la base en ligne les a refusées. Les autres appareils ne les voient pas.</p>' +
+      L.map(function (r, i) { return '<div style="border-top:1px solid var(--line,#ddd);padding:10px 0"><b>' + h(resume(r)) + '</b><div style="font-size:13px;margin:3px 0 8px">Motif : ' + h(motif(r)) + '</div><button type="button" class="btn" data-re="' + i + '">Réessayer</button> <button type="button" class="btn" data-ab="' + i + '">Abandonner</button></div>'; }).join('') +
+      '<div style="text-align:right;margin-top:8px"><button type="button" class="btn" data-fermer>Fermer</button></div></div>';
+    bg.addEventListener('click', async function (e) {
+      if (e.target === bg || e.target.closest('[data-fermer]')) { bg.remove(); return; }
+      var re = e.target.closest('[data-re]'), ab = e.target.closest('[data-ab]'); if (!re && !ab) return;
+      var r = L[+(re ? re.dataset.re : ab.dataset.ab)];
+      if (ab && !confirm('Abandonner cette saisie ? La version de la base en ligne la remplacera sur cet appareil (elle disparaît si elle n’existe pas en ligne).')) return;
+      REJECTED = REJECTED.filter(function (x) { return x !== r; });
+      if (re) queue('upsert', r.t, r.id);
+      await persist([], []); bg.remove(); status();
+      if (ab) await resyncComplete(); else await sync(true);
+      if (REJECTED.some(function (x) { return x.garde; })) ouvrirRefus(); else say(re ? 'Changement envoyé.' : 'Saisie abandonnée.');
+    });
+    document.body.appendChild(bg);
   }
 
   /* ---------- Horloge de l'ordinateur décalée : protection contre les déconnexions ----------
@@ -643,7 +745,7 @@
   setInterval(function () { if (document.visibilityState === 'visible') sync(true); }, SYNC_EVERY_MS);
   document.addEventListener('DOMContentLoaded', function () {
     var s = document.getElementById('sync');
-    if (s) { s.style.cursor = 'pointer'; s.addEventListener('click', function () { sync(true).then(function () { say(OUTBOX.length ? 'Synchronisation incomplète : ' + (lastError || 'réessai automatique') : 'Données synchronisées.'); }); }); }
+    if (s) { s.style.cursor = 'pointer'; s.addEventListener('click', function () { sync(true).then(function () { if (REJECTED.some(function (r) { return r.garde; })) return ouvrirRefus(); say(OUTBOX.length ? 'Synchronisation incomplète : ' + (lastError || 'réessai automatique') : 'Données synchronisées.'); }); }); }
   });
   ready.then(function () { status(); setTimeout(function () { sync(true); }, 2500); });
 })();

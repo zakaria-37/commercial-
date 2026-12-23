@@ -508,3 +508,14 @@ body[data-role="equipe"] #pr-btn-direct{display:none}
 .bn-titre{margin:4px 0 10px;font-size:16px;text-transform:none}
 .bn-kpis .bn-net{background:#0f5132;color:#fff;border-color:#0f5132}.bn-kpis .bn-net span,.bn-kpis .bn-net small{color:rgba(255,255,255,.8)}.bn-kpis .bn-net b{color:#fff}
 .bn-kpis .bn-net.neg{background:#8a1c12;border-color:#8a1c12}
+
+/* Messages : toujours au-dessus des fenêtres */
+#toast,#toastA,#toastE,#toastC,#toastS,#toastP,#toastD{z-index:12000 !important}
+/* Téléphone : l'état de synchronisation reste visible, en haut à droite */
+@media (max-width:700px){
+  header{position:relative}
+  body:not([data-view="list"]) .act{display:contents}
+  body:not([data-view="list"]) .act #bNew{display:none}
+  header .act #sync.xp{display:flex !important;position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));max-width:135px;padding:4px 9px;font-size:11px;gap:6px}
+  #syncTxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
