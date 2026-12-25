@@ -28,3 +28,4 @@ body.pr-open{overflow:hidden}
 .pr-lien:hover{border-color:currentColor;color:inherit}
 .pr-alerte{margin:0 0 12px;padding:10px 12px;border:1px solid #e0a63a;border-radius:12px;background:#fff6e0;color:#5c3d00;line-height:1.6}
 .pr-alerte .pr-lien{color:#5c3d00;border-color:#e0a63a}
+.pr-mod{margin-bottom:14px}.pr-q{font-size:17px}

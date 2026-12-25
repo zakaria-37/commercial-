@@ -77,6 +77,19 @@
 
   // les crédits vont dans le compte client (ou fournisseur si ce n'est pas un client)
   const avecCredits = sens => CR.length > 0 && (sens === 'client' ? P.client : !P.client);
+  /* Total par modèle : nombre de pièces de chaque modèle sur la période affichée (livraisons moins retours) */
+  function parModele(L, cl) {
+    const g = new Map();
+    L.filter(x => x.qte && x.n).forEach(x => {
+      const nom = x.op.replace(/ \(retour\)$/, ''), u0 = String(x.qte).replace(/[\d\s.,\u00a0\u202f-]+/, '').trim(), u = /^pcs?$/i.test(u0) ? 'pcs' : u0, k = nom + '|' + u.replace(/[sx]$/, '');
+      const m = g.get(k) || { nom, u, n: 0, nb: 0, t: 0 }; m.n += x.n; if (x.n > 0) m.nb++; m.t = r2(m.t + x.debit - x.credit); g.set(k, m);
+    });
+    const l = [...g.values()].sort((a, b) => b.t - a.t); if (!l.length) return '';
+    const q = v => (Math.round(v * 100) / 100).toLocaleString('fr-FR'), meme = l.every(m => m.u === l[0].u);
+    return '<h3>Total par ' + (cl ? 'modèle' : 'produit') + '</h3><div class="tw"><table class="iv-tbl pr-mod"><thead><tr><th>' + (cl ? 'Modèle' : 'Produit') + '</th><th class="n">Quantité totale</th><th class="n iv-opt">' + (cl ? 'Livraisons' : 'Réceptions') + '</th><th class="n iv-opt">Prix moyen</th><th class="n">Montant</th></tr></thead><tbody>' +
+      l.map(m => '<tr><td><b>' + esc(m.nom) + '</b></td><td class="n"><b class="pr-q">' + q(m.n) + '</b> ' + esc(m.u) + '</td><td class="n iv-opt">' + m.nb + '</td><td class="n iv-opt">' + (m.n > 0 && m.t > 0 ? money(r2(m.t / m.n)) : '—') + '</td><td class="n">' + money(m.t) + '</td></tr>').join('') +
+      (l.length > 1 ? '<tr class="pr-rep"><td><b>Total</b></td><td class="n">' + (meme ? '<b class="pr-q">' + q(l.reduce((x, m) => x + m.n, 0)) + '</b> ' + esc(l[0].u) : '') + '</td><td class="n iv-opt">' + l.reduce((x, m) => x + m.nb, 0) + '</td><td class="iv-opt"></td><td class="n"><b>' + money(l.reduce((x, m) => x + m.t, 0)) + '</b></td></tr>' : '') + '</tbody></table></div>';
+  }
   // numéro du bon ou de la facture d'où vient la ligne : un clic l'ouvre
   const lienDoc = ref => { const d = ref && P.docs.find(x => x.numero === ref); return d ? ' <button type="button" class="pr-lien" data-prdoc="' + esc(d.id) + '" data-prtype="' + esc(d.type) + '" title="Ouvrir ' + esc(d.numero) + '">' + esc(d.numero) + '</button>' : ''; };
   // bons présents dans Commerce mais sans mouvement de stock : ils ne sont pas dans ce compte
@@ -86,7 +99,7 @@
     const cl = sens === 'client', L = [];
     // une ligne par modèle : nom du modèle, quantité, prix d'une unité, prix total
     (cl ? P.ventes : P.achats).forEach(o => { const n = o.nb != null ? o.nb : o.qte ? parseFloat(String(o.qte).replace(/[^\d,.-]/g, '').replace(',', '.')) || 0 : 0;
-      L.push({ d: o.date, op: String(o.libelle).replace(/ \((BR|BL)-[^)]*\)$/, ''), qte: o.qte || '', pu: o.pu != null ? o.pu : n ? Math.abs(o.montant) / n : null, ref: o.ref || '', t: o.t || '', debit: o.montant > 0 ? o.montant : 0, credit: o.montant < 0 ? -o.montant : 0 }); });
+      L.push({ d: o.date, op: String(o.libelle).replace(/ \((BR|BL)-[^)]*\)$/, ''), n: o.montant < 0 || / \(retour\)$/.test(o.libelle) ? -n : n, qte: o.qte || '', pu: o.pu != null ? o.pu : n ? Math.abs(o.montant) / n : null, ref: o.ref || '', t: o.t || '', debit: o.montant > 0 ? o.montant : 0, credit: o.montant < 0 ? -o.montant : 0 }); });
     P.pays.filter(p => p.sens === (cl ? 'report_client' : 'report_fournisseur')).forEach(p => L.push({ d: p.date_paiement, op: 'Solde de départ', ref: p.reference || '', t: p.created_at || '', debit: Number(p.montant), credit: 0 }));
     P.pays.filter(p => p.sens === (cl ? 'encaissement' : 'reglement')).forEach(p => L.push({ d: p.date_paiement, op: (cl ? 'Versement reçu' : 'Versement fait') + ' (' + (MODES[p.mode] || p.mode || '') + ')' + (p.note ? ' · ' + p.note : ''), ref: p.reference || '', t: p.created_at || '', debit: 0, credit: Number(p.montant) }));
     // crédits (prêts) dans le compte principal : le solde = position globale après chaque opération
@@ -223,7 +236,7 @@
         (perDu || perAu ? '<button type="button" class="btn s" data-pr="tout">Tout afficher</button><small>Relevé ' + esc(txtPer()) + ' · le bouton « Relevé PDF » imprime seulement le détail du compte pour cette période</small>' : '<small>Choisissez une date pour un relevé à partir de ce jour (avec le solde reporté)</small>') + '</div>';
       [P.client ? 'client' : null, P.four ? 'fournisseur' : null].filter(Boolean).forEach(s => {
         const L = periode(releve(s)), cl = s === 'client';
-        h += '<h3>' + (cl ? 'Compte client' : 'Compte fournisseur') + (avecCredits(s) ? ' <small class="pr-cr-n">— crédits (prêts) inclus : le solde est la position globale</small>' : '') + '</h3>' + table(['Date', (cl ? 'Modèle' : 'Produit') + ' / opération', 'n:Quantité', 'n:Prix unité', 'n:Prix total', 'n:' + (cl ? 'Versé' : 'Payé'), 'n:Solde'],
+        h += parModele(L, cl) + '<h3>' + (cl ? 'Compte client' : 'Compte fournisseur') + (avecCredits(s) ? ' <small class="pr-cr-n">— crédits (prêts) inclus : le solde est la position globale</small>' : '') + '</h3>' + table(['Date', (cl ? 'Modèle' : 'Produit') + ' / opération', 'n:Quantité', 'n:Prix unité', 'n:Prix total', 'n:' + (cl ? 'Versé' : 'Payé'), 'n:Solde'],
           L.map(x => x.report ? '<tr class="pr-rep"><td>' + fd(x.d) + '</td><td colspan="5"><i>' + esc(x.op) + '</i></td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>' : '<tr><td>' + fd(x.d) + '</td><td>' + (x.qte ? '<b>' + esc(x.op) + '</b>' : esc(x.op)) + lienDoc(x.ref) + '</td><td class="n">' + esc(x.qte || '') + '</td><td class="n">' + (x.pu != null ? money(x.pu) : '') + '</td><td class="n">' + (x.debit ? money(x.debit) : x.qte && x.credit ? '− ' + money(x.credit) : '') + '</td><td class="n">' + (x.credit && !x.qte ? '<span class="' + (x.cred ? 'pr-moins' : 'py-av') + '">' + money(x.credit) + '</span>' : '') + '</td><td class="n"><b class="' + (x.solde > 0.004 ? 'py-due' : '') + '">' + money(x.solde) + '</b></td></tr>'), 'Aucune opération.');
       });
       if (!P.client && !P.four) h += '<div class="iv-empty">Aucune vente ni achat pour ce contact.</div>';
@@ -231,7 +244,7 @@
     if (onglet === 'ventes') {
       // bénéfice de chaque vente (prix de vente − coût de la pièce) ; les lignes « Remise » le diminuent
       const ventesB = venteBen();
-      h += table(['Date', 'Produit', 'n:Quantité', 'n:Montant', 'n:Bénéfice', 'Réf.'], ventesB.sort((a, b) => String(b.o.date).localeCompare(String(a.o.date))).map(x => '<tr><td>' + fd(x.o.date) + '</td><td>' + esc(x.o.libelle) + '</td><td class="n">' + esc(x.o.qte || '') + '</td><td class="n"><b>' + money(x.o.montant) + '</b></td><td class="n">' + (x.b == null ? '<small>coût non renseigné</small>' : '<b class="' + (x.b < 0 ? 'py-due' : 'py-av') + '">' + money(x.b) + '</b>') + '</td><td>' + esc(x.o.ref || '') + '</td></tr>'), 'Aucune vente.');
+      h += parModele(releve('client'), true) + (P.ventes.length ? '<h3>Détail des ventes</h3>' : '') + table(['Date', 'Produit', 'n:Quantité', 'n:Montant', 'n:Bénéfice', 'Réf.'], ventesB.sort((a, b) => String(b.o.date).localeCompare(String(a.o.date))).map(x => '<tr><td>' + fd(x.o.date) + '</td><td>' + esc(x.o.libelle) + '</td><td class="n">' + esc(x.o.qte || '') + '</td><td class="n"><b>' + money(x.o.montant) + '</b></td><td class="n">' + (x.b == null ? '<small>coût non renseigné</small>' : '<b class="' + (x.b < 0 ? 'py-due' : 'py-av') + '">' + money(x.b) + '</b>') + '</td><td>' + esc(x.o.ref || '') + '</td></tr>'), 'Aucune vente.');
       if (P.ben) h += '<p class="iv-help" style="margin-top:10px">Bénéfice total : <b>' + money(P.ben.ben) + '</b> = prix de vente − coût de chaque pièce (prix d’achat ou de fabrication, Stock › Produits finis) − remises. Le coût utilisé est le coût actuel du produit.</p>';
     }
     if (onglet === 'achats') h += table(['Date', 'Article', 'n:Quantité', 'n:Montant', 'Réf.'], P.achats.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).map(o => '<tr><td>' + fd(o.date) + '</td><td>' + esc(o.libelle) + '</td><td class="n">' + esc(o.qte || '') + '</td><td class="n"><b>' + money(o.montant) + '</b>' + (o.sansPrix ? '<small>sans prix</small>' : '') + '</td><td>' + esc(o.ref || '') + '</td></tr>'), 'Aucun achat.');
