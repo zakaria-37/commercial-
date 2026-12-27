@@ -96,7 +96,8 @@
   var REJECTED = [];            // changements refusés par Supabase (affichés dans l'indicateur)
   var ENVOI = [];               // changements en cours d'envoi (à ne pas confondre avec une modification faite pendant l'envoi)
   var META = { lastPull: 0, lastPush: 0 };
-  var idb = null, remote = null, flushing = false, pulling = false, lastError = '';
+  var idb = null, remote = null, flushing = false, pulling = false, lastError = '';      // lastError : dernier problème d'envoi
+  var recu = '', recuGrave = false;          // dernier problème de réception (effacé dès qu'une réception réussit)
   TABLES.forEach(function (t) { MEM[t] = new Map(); });
   function mem(t) { return MEM[t] || (MEM[t] = new Map()); }
 
@@ -399,6 +400,7 @@
 
   // Envoie les changements locaux à Supabase
   async function flush() {
+    if (!OUTBOX.length && !flushing) lastError = '';            // plus rien à envoyer : l'ancienne erreur d'envoi n'a plus d'objet
     if (!remote || flushing || !OUTBOX.length) return;
     if (!navigator.onLine) { lastError = ''; return; }
     if (!(await allowed())) return;
@@ -503,6 +505,12 @@
     pullEnCours = p; var fin = function () { pullEnCours = null; }; p.then(fin, fin);
     return p;
   }
+  // petite coupure : on réessaie vite (5 s, 10 s, 20 s) sans attendre la minute suivante
+  var essaisReseau = 0, minuterieReseau = null;
+  function reessayer() {
+    if (essaisReseau >= 3) return;
+    clearTimeout(minuterieReseau); minuterieReseau = setTimeout(function () { sync(true); }, 5000 * Math.pow(2, essaisReseau++));
+  }
   async function pullReel(first, force) {
     if (!remote || pulling || !navigator.onLine) return false;
     if (!(await allowed())) return false;
@@ -513,7 +521,7 @@
       for (var ti = 0; ti < TABLES.length; ti++) {
         var t = TABLES[ti], lu = await lireTable(t, !complet);
         if (lu.error) {
-          if (isNetworkError(lu.error)) { lastError = 'Connexion impossible'; return changedAny; }
+          if (isNetworkError(lu.error)) { if (!recuGrave) recu = 'Connexion coupée pendant la réception : nouvel essai automatique.'; reessayer(); return changedAny; }
           continue;                                    // table absente ou illisible : on garde les données locales
         }
         // lignes modifiées sur ce PC pendant le téléchargement : la version locale est gardée
@@ -538,7 +546,8 @@
         if (puts.length || dels.length) await persist(puts, dels);
       }
       META.lastPull = Date.now(); if (complet) dernierComplet = Date.now();
-      if (protege.length) { lastError = 'La base en ligne contient moins de données que ce PC — rien n’a été effacé sur ce PC (' + protege.join(', ') + ')'; console.warn('Maria Bag —', lastError); }
+      recu = ''; recuGrave = false; essaisReseau = 0;
+      if (protege.length) { recuGrave = true; recu = 'La base en ligne contient moins de données que ce PC — rien n’a été effacé sur ce PC (' + protege.join(', ') + ')'; console.warn('Maria Bag —', recu); }
       await persist([], []);
       if (!first && changedAny) refreshScreens();
       return changedAny;
@@ -606,6 +615,7 @@
 
   /* ---------- Indicateur dans l'en-tête ---------- */
   function say(t) { try { if (typeof toast === 'function') return toast(t); } catch (e) {} }
+  function derniere() { return META.lastPull ? ' Dernière réception complète : ' + new Date(META.lastPull).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '.' : ''; }
   function status() {
     if (typeof setSync !== 'function') return;
     var n = OUTBOX.length, txt = document.getElementById('sync');
@@ -615,7 +625,9 @@
     else if (!navigator.onLine) { setSync('warn', 'Hors ligne' + (n ? ' · ' + n + ' en attente' : '')); title += ' Pas d’internet : les changements seront envoyés à la base en ligne au retour de la connexion.'; }
     else if (flushing || pulling) { setSync('warn', 'Synchronisation…'); }
     else if (REJECTED.some(function (r) { return r.garde; })) { setSync('err', REJECTED.filter(function (r) { return r.garde; }).length + ' refusé(s) — cliquez'); }
-    else if (lastError) { setSync('err', n ? n + ' non envoyé' + (n > 1 ? 's' : '') : 'À vérifier'); title += ' ' + lastError; }
+    else if (lastError && n) { setSync('err', n + ' non envoyé' + (n > 1 ? 's' : '')); title += ' ' + lastError; }
+    else if (recuGrave) { setSync('err', 'À vérifier'); title += ' ' + recu; }
+    else if (recu) { setSync('warn', 'Reconnexion…'); title += ' ' + recu + derniere(); }
     else if (n) { setSync('warn', n + ' en attente'); }
     else { setSync('ok', 'Synchronisé'); title += ' Copie en ligne à jour' + (META.lastPull ? ' (' + new Date(META.lastPull).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ')' : '') + '.'; }
     if (txt) txt.title = title + ' Cliquez pour synchroniser maintenant.';
@@ -747,7 +759,7 @@
   setInterval(function () { if (document.visibilityState === 'visible') sync(true); }, SYNC_EVERY_MS);
   document.addEventListener('DOMContentLoaded', function () {
     var s = document.getElementById('sync');
-    if (s) { s.style.cursor = 'pointer'; s.addEventListener('click', function () { sync(true).then(function () { if (REJECTED.some(function (r) { return r.garde; })) return ouvrirRefus(); say(OUTBOX.length ? 'Synchronisation incomplète : ' + (lastError || 'réessai automatique') : 'Données synchronisées.'); }); }); }
+    if (s) { s.style.cursor = 'pointer'; s.addEventListener('click', function () { sync(true).then(function () { if (REJECTED.some(function (r) { return r.garde; })) return ouvrirRefus(); say(OUTBOX.length ? 'Synchronisation incomplète : ' + (lastError || 'réessai automatique') : syncOff() ? 'Synchronisation suspendue : tout est enregistré sur ce PC.' : !navigator.onLine ? 'Pas d’internet : tout est enregistré sur ce PC.' : recu ? recu + derniere() : 'Données synchronisées.'); }); }); }
   });
   ready.then(function () { status(); setTimeout(function () { sync(true); }, 2500); });
 })();
