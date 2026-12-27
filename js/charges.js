@@ -200,7 +200,7 @@ function renderCharges(errText) {
   // Récapitulatif par jour (les charges fixes sont calculées, pas saisies)
   const jours = joursDuMois();
   recap.innerHTML = jours.length ? jours.map(j =>
-    '<tr><td><b>' + fdC(j.d) + '</b></td><td>' + jourC(j.d) + '</td>' +
+    '<tr' + (jourC(j.d) === 'Vendredi' ? ' class="j-ven"' : '') + '><td><b>' + fdC(j.d) + '</b></td><td>' + jourC(j.d) + '</td>' +
     '<td>' + j.nb + '</td>' +
     '<td><b>' + moneyC(j.total) + '</b></td></tr>'
   ).join('') +

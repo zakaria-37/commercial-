@@ -76,3 +76,8 @@ body.theme-dark .ep-box{background:#171416}
 body.theme-dark .ep-cg>div{background:#2a2427}
 .ep-pt thead th{position:sticky;top:-16px;z-index:2;background:var(--nb,#f6f2f3)}
 .ep-pt tr.ep-today td{background:#fff4d6;font-weight:600}
+
+/* Vendredi toujours en rouge (pointage, récapitulatif des charges) */
+tr.j-ven > td:nth-child(-n+2), tr.j-ven > td:nth-child(-n+2) b { color: #d21f1f !important; font-weight: 700; }
+tr.j-ven > td:first-child { box-shadow: inset 4px 0 0 #d21f1f; }
+body.theme-dark tr.j-ven > td:nth-child(-n+2), body.theme-dark tr.j-ven > td:nth-child(-n+2) b { color: #ff7b72 !important; }
