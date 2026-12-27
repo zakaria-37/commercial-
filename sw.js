@@ -7,7 +7,7 @@
      hors ligne sont gérées par js/local-db.js)
    Changez CACHE_VERSION pour forcer la mise à jour chez tous les utilisateurs.
    ============================================================ */
-const CACHE_VERSION = 'mariabag-v224';
+const CACHE_VERSION = 'mariabag-v225';
 const SHELL = [
   './',
   './index.html',
@@ -47,6 +47,7 @@ const SHELL = [
   './js/ateliers.js',
   './js/employes.js',
   './js/hs_cumul.js',
+  './js/retards.js',
   './js/fiche_paie.js',
   './js/charges.js',
   './js/stock.js',

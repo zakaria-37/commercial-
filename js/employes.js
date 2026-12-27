@@ -219,6 +219,7 @@ function renderEmployes() {
     tb.innerHTML = '<tr><td colspan="10" class="at-empty">Aucun employ\u00e9. Cliquez sur \u00ab\u00a0+ Nouvel employ\u00e9\u00a0\u00bb.</td></tr>';
     renderPanel(false);
     if (typeof renderHSCumul === 'function') renderHSCumul();
+  if (typeof renderRetards === 'function') renderRetards();
     return;
   }
 
@@ -252,6 +253,7 @@ function renderEmployes() {
 
   renderPanel(false);
   if (typeof renderHSCumul === 'function') renderHSCumul();
+  if (typeof renderRetards === 'function') renderRetards();
 }
 
 /* ---------- Formulaire employé : afficher / cacher ---------- */
@@ -499,6 +501,7 @@ function renderPanel(skipGrid) {
     '<div class="at-stat"><span>Heures normales (' + jours + ' jour' + (jours > 1 ? 's' : '') + ', jusqu\u2019\u00e0 ' + finNormale(emp) + ')</span><b>' + fmtH(hn) + '</b></div>' +
     '<div class="at-stat"><span>Heures suppl\u00e9mentaires</span><b>' + (hs > 0 ? fmtH(hs) : '\u2014') + '</b></div>' +
     '<div class="at-stat"><span>Jours d\u2019absence</span><b style="color:' + (nbAbs ? '#b3261e' : 'inherit') + '">' + nbAbs + '</b></div>' +
+    (rs => '<div class="at-stat"><span>Retards \u00e0 l\u2019arriv\u00e9e' + (rs.length ? ' (' + rs.length + ' jour' + (rs.length > 1 ? 's' : '') + ')' : '') + '</span><b' + (rs.length ? ' style="color:#b3261e"' : '') + '>' + fmtMin(totRetard(rs)) + '</b></div>')(retardsDe(emp, mois)) +
     '<div class="at-stat"><span>Paie ordinaire du mois</span><b>' + money(po) + '</b></div>' +
     '<div class="at-stat"><span>Paie heures sup (mise de c\u00f4t\u00e9)</span><b style="color:#8a5a12">' + money(ps) + '</b></div>' +
     '<div class="at-stat"><span>Acomptes d\u00e9j\u00e0 vers\u00e9s</span><b>' + money(ac) + '</b></div>' +
@@ -646,6 +649,7 @@ function renderGrid(emp, mois) {
     html += '<tr' + (jourSemaine(date) === 5 ? ' class="j-ven"' : '') + (abs ? ' style="background:#fdecea"' : ancien ? ' style="background:#fff4d6" title="Heures saisies sans horaires : indiquez le d\u00e9but et la fin, ou cliquez sur Effacer"' : '') + '><td>' + fdE(date) + '</td><td>' + JOURS[jourSemaine(date)] + '</td><td>S' + semaineDuMois(date) + '</td>' +
       '<td><input id="pd-' + date + '" type="time" value="' + deb + '" oninput="ptChange(\'' + date + '\')" onchange="ptChange(\'' + date + '\')" onblur="ptFlush(\'' + date + '\')"></td>' +
       '<td><input id="pf-' + date + '" type="time" value="' + fin + '" oninput="ptChange(\'' + date + '\')" onchange="ptChange(\'' + date + '\')" onblur="ptFlush(\'' + date + '\')"></td>' +
+      '<td id="ret-' + date + '">' + htmlRetard(retardMin(p, emp)) + '</td>' +
       '<td id="norm-' + date + '">' + (abs ? '<b style="color:#b3261e">Absent</b>' : dt.norm > 0 ? fmtH(dt.norm) + (ancien ? '<small style="display:block;color:#8a5a12">sans horaires</small>' : '') : '\u2014') + '</td>' +
       '<td id="sup-' + date + '">' + (dt.sup > 0 ? fmtH(dt.sup) : '\u2014') + '</td>' +
       '<td id="gain-' + date + '">' + money(p ? round2(gainPointage(p, emp)) : 0) + '</td>' +
@@ -720,6 +724,7 @@ async function savePointage(date) {
   const updatedEmp = EMPLOYES.find(x => String(x.id) === String(selEmploye));
   const updatedP = POINTAGES.find(p => String(p.employe_id) === String(selEmploye) && p.date_pointage === date);
   const dt = updatedP ? detail(updatedP, updatedEmp) : { norm: 0, sup: 0 };
+  if ($e('#ret-' + date)) $e('#ret-' + date).innerHTML = htmlRetard(retardMin(updatedP, updatedEmp));
   if ($e('#norm-' + date)) $e('#norm-' + date).textContent = updatedP && updatedP.absent ? 'Absent' : dt.norm > 0 ? fmtH(dt.norm) : '\u2014';
   if ($e('#sup-' + date)) $e('#sup-' + date).textContent = dt.sup > 0 ? fmtH(dt.sup) : '\u2014';
   if ($e('#gain-' + date)) $e('#gain-' + date).textContent = money(updatedP ? round2(gainPointage(updatedP, updatedEmp)) : 0);
@@ -842,7 +847,7 @@ function exportEmployes() {
   const rows = EMPLOYES.map(e => {
     const its = acomptesDuMois(e.id, mois);
     const r = { Nom: e.nom, 'Pr\u00e9nom': e.prenom || '', Poste: e.poste || '', 'Taux horaire': Number(e.taux_horaire || 0), 'Taux heure sup': tauxSup(e),
-                'Jours travaill\u00e9s': joursTravailles(e.id, mois), 'Heures normales': round2(heuresNormales(e, mois)), 'Heures sup': round2(heuresSup(e, mois)), 'Paie ordinaire': paieOrdinaire(e, mois), 'Paie heures sup (mise de c\u00f4t\u00e9)': paieSup(e, mois) };
+                'Jours travaill\u00e9s': joursTravailles(e.id, mois), 'Jours en retard': retardsDe(e, mois).length, 'Retard total (min)': totRetard(retardsDe(e, mois)), 'Heures normales': round2(heuresNormales(e, mois)), 'Heures sup': round2(heuresSup(e, mois)), 'Paie ordinaire': paieOrdinaire(e, mois), 'Paie heures sup (mise de c\u00f4t\u00e9)': paieSup(e, mois) };
     for (let s = 1; s <= nbSem; s++)
       r['Acompte S' + s] = round2(its.filter(a => semaineDuMois(a.date_acompte) === s).reduce((t, a) => t + Number(a.montant || 0), 0));
     r['Total acomptes'] = totalAcomptes(e.id, mois);
@@ -863,6 +868,7 @@ function exportEmployes() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Salaires ' + mois);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pts), 'Pointage ' + mois);
+  { const rt = lignesRetards(mois); if (rt.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rt), 'Retards ' + mois); }
   XLSX.writeFile(wb, 'MARIA-BAG_salaires_' + mois + '.xlsx');
 }
 
