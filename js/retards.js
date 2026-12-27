@@ -16,9 +16,16 @@ function retardsDe(emp, mois) {
     .filter(r => r.min > 0).sort((a, b) => a.date.localeCompare(b.date));
 }
 const totRetard = L => L.reduce((t, r) => t + r.min, 0);
-function fmtMin(m) { return m > 0 ? m + ' min' : '\u2014'; }
-function enHeures(m) { return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : ''; }
-function htmlRetard(m) { return m > 0 ? '<b style="color:#b3261e">' + fmtMin(m) + '</b>' + (m >= 60 ? '<small style="display:block">' + enHeures(m) + '</small>' : '') : '\u2014'; }
+/* Moins d'une heure : en minutes ; à partir de 60 min : en heures (480 → 8 h, 75 → 1 h 15 min) */
+function fmtMin(m) { return m >= 60 ? fmtH(m / 60) : m > 0 ? m + ' min' : '\u2014'; }
+function htmlRetard(m) { return m > 0 ? '<b style="color:#b3261e">' + fmtMin(m) + '</b>' : '\u2014'; }
+function htmlJourRetard(r) { return '<div class="ret-j">' + JOURS[jourSemaine(r.date)] + ' ' + fdE(r.date) + ' : arrivée ' + r.arrivee + ' \u2192 ' + htmlRetard(r.min) + '</div>'; }
+/* Ligne « Retards » de la carte d'un employé : total du mois, un clic montre les jours */
+function carteRetards(emp, mois, ouvert) {
+  const L = retardsDe(emp, mois), t = '<span>Retards à l\u2019arrivée</span>';
+  if (!L.length) return '<div class="ep-ret">' + t + '<b class="ok">Aucun</b></div>';
+  return '<details class="ep-ret ko" data-emp="' + emp.id + '"' + (ouvert ? ' open' : '') + '><summary>' + t + '<b>' + fmtMin(totRetard(L)) + '</b><small>' + L.length + ' jour' + (L.length > 1 ? 's' : '') + '</small></summary>' + L.map(htmlJourRetard).join('') + '</details>';
+}
 
 (function () {
   'use strict';
@@ -36,13 +43,13 @@ function htmlRetard(m) { return m > 0 ? '<b style="color:#b3261e">' + fmtMin(m) 
     h += !M.length ? '<div class="at-empty">Aucun retard ce mois-ci.</div>' :
       '<div class="at-scroll"><table id="ret-mois" class="no-cards" style="min-width:0"><thead><tr><th>Employé</th><th>Jours en retard</th><th>Total du mois</th></tr></thead><tbody>' +
       M.map(x => '<tr><td><details data-emp="' + x.e.id + '"' + (ouverts.has(String(x.e.id)) ? ' open' : '') + '><summary><b>' + escE(nomDe(x.e)) + '</b> <small style="display:inline">(début ' + debutNormal(x.e) + ')</small></summary>' +
-        x.r.map(r => '<div style="padding:3px 0 3px 16px">' + JOURS[jourSemaine(r.date)] + ' ' + fdE(r.date) + ' : arrivée ' + r.arrivee + ' \u2192 <b style="color:#b3261e">' + fmtMin(r.min) + '</b></div>').join('') +
+        x.r.map(htmlJourRetard).join('') +
         '</details></td><td>' + jr(x.r.length) + '</td><td>' + htmlRetard(totRetard(x.r)) + '</td></tr>').join('') +
-      '<tr style="font-weight:700;background:var(--nb)"><td>Total</td><td>' + jr(M.reduce((t, x) => t + x.r.length, 0)) + '</td><td>' + fmtMin(total) + (total >= 60 ? '<small style="display:block">' + enHeures(total) + '</small>' : '') + '</td></tr></tbody></table></div>';
+      '<tr style="font-weight:700;background:var(--nb)"><td>Total</td><td>' + jr(M.reduce((t, x) => t + x.r.length, 0)) + '</td><td>' + fmtMin(total) + '</td></tr></tbody></table></div>';
     const A = L.filter(x => x.tous.length), ms = [...new Set(A.flatMap(x => x.tous.map(r => r.date.slice(0, 7))))].sort();
-    if (A.length) h += '<h3>Mois par mois (minutes)</h3><div class="at-scroll"><table id="ret-tous" style="min-width:0"><thead><tr><th>Employé</th>' + ms.map(m => '<th>' + lbl(m) + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' +
+    if (A.length) h += '<h3>Mois par mois</h3><div class="at-scroll"><table id="ret-tous" style="min-width:0"><thead><tr><th>Employé</th>' + ms.map(m => '<th>' + lbl(m) + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' +
       A.map(x => '<tr><td><b>' + escE(nomDe(x.e)) + '</b></td>' + ms.map(m => { const r = x.tous.filter(y => y.date.startsWith(m)); return '<td>' + (r.length ? fmtMin(totRetard(r)) + '<small>' + jr(r.length) + '</small>' : '\u2014') + '</td>'; }).join('') + '<td><b>' + fmtMin(totRetard(x.tous)) + '</b></td></tr>').join('') + '</tbody></table></div>';
     box.innerHTML = h;
   };
-  window.lignesRetards = mois => EMPLOYES.flatMap(e => retardsDe(e, mois).map(r => ({ Nom: e.nom, 'Prénom': e.prenom || '', Date: fdE(r.date), Jour: JOURS[jourSemaine(r.date)], 'Début habituel': debutNormal(e), 'Arrivée': r.arrivee, 'Retard (min)': r.min })));
+  window.lignesRetards = mois => EMPLOYES.flatMap(e => retardsDe(e, mois).map(r => ({ Nom: e.nom, 'Prénom': e.prenom || '', Date: fdE(r.date), Jour: JOURS[jourSemaine(r.date)], 'Début habituel': debutNormal(e), 'Arrivée': r.arrivee, 'Retard (min)': r.min, 'Retard': fmtMin(r.min) })));
 })();

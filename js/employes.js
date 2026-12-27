@@ -435,6 +435,7 @@ function renderCartes(list, mois) {
       '<div class="at-stat"><span>Cr\u00e9dits perso \u00e0 rembourser</span><b style="color:#b3261e">' + money(tot(e => Math.max(0, soldeCredit(e.id)))) + '</b></div>';
   }
   if (!list.length) { box.innerHTML = '<div class="card at-empty">' + (EMPLOYES.length ? 'Aucun employ\u00e9 ne correspond \u00e0 la recherche.' : 'Aucun employ\u00e9. Cliquez sur \u00ab\u00a0+ Nouvel employ\u00e9\u00a0\u00bb.') + '</div>'; return; }
+  const retOuv = new Set([...box.querySelectorAll('details.ep-ret[open]')].map(d => d.dataset.emp));
   box.innerHTML = list.map(e => {
     const hn = heuresNormales(e, mois), hs = heuresSup(e, mois), j = joursTravailles(e.id, mois);
     const po = paieOrdinaire(e, mois), ac = totalAcomptes(e.id, mois), rt = retenueMois(e.id, mois), reste = round2(po - ac - rt), stt = statut(reste), solde = soldeSup(e), cred = soldeCredit(e.id);
@@ -454,6 +455,7 @@ function renderCartes(list, mois) {
         '<div><span>Cr\u00e9dit perso</span><b' + (cred > 0.004 ? ' style="color:#b3261e"' : '') + '>' + (Math.abs(cred) > 0.004 ? money(Math.abs(cred)) : '\u2014') + '</b>' + (cred < -0.004 ? '<small>trop rembours\u00e9</small>' : '') + '</div>' +
         '<div><span>H. sup \u00e0 remettre</span><b' + (solde > 0.004 ? ' style="color:#8a5a12"' : '') + '>' + (Math.abs(solde) > 0.004 ? money(Math.abs(solde)) : '\u2014') + '</b>' + (solde < -0.004 ? '<small>avance</small>' : '') + '</div>' +
       '</div>' +
+      carteRetards(e, mois, retOuv.has(String(e.id))) +
       '<div class="ep-ca">' +
         '<button type="button" class="btn s p" onclick="openAcomptes(\'' + e.id + '\',\'pointage\')">\ud83d\udd52 Pointage</button>' +
         '<button type="button" class="btn s" onclick="openAcomptes(\'' + e.id + '\',\'acomptes\')">\ud83d\udcb5 Acompte</button>' +
@@ -847,7 +849,7 @@ function exportEmployes() {
   const rows = EMPLOYES.map(e => {
     const its = acomptesDuMois(e.id, mois);
     const r = { Nom: e.nom, 'Pr\u00e9nom': e.prenom || '', Poste: e.poste || '', 'Taux horaire': Number(e.taux_horaire || 0), 'Taux heure sup': tauxSup(e),
-                'Jours travaill\u00e9s': joursTravailles(e.id, mois), 'Jours en retard': retardsDe(e, mois).length, 'Retard total (min)': totRetard(retardsDe(e, mois)), 'Heures normales': round2(heuresNormales(e, mois)), 'Heures sup': round2(heuresSup(e, mois)), 'Paie ordinaire': paieOrdinaire(e, mois), 'Paie heures sup (mise de c\u00f4t\u00e9)': paieSup(e, mois) };
+                'Jours travaill\u00e9s': joursTravailles(e.id, mois), 'Jours en retard': retardsDe(e, mois).length, 'Retard total (min)': totRetard(retardsDe(e, mois)), 'Retard total': fmtMin(totRetard(retardsDe(e, mois))), 'Heures normales': round2(heuresNormales(e, mois)), 'Heures sup': round2(heuresSup(e, mois)), 'Paie ordinaire': paieOrdinaire(e, mois), 'Paie heures sup (mise de c\u00f4t\u00e9)': paieSup(e, mois) };
     for (let s = 1; s <= nbSem; s++)
       r['Acompte S' + s] = round2(its.filter(a => semaineDuMois(a.date_acompte) === s).reduce((t, a) => t + Number(a.montant || 0), 0));
     r['Total acomptes'] = totalAcomptes(e.id, mois);

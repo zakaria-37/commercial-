@@ -28,6 +28,12 @@
 .ep-cg b{display:block;font-size:14px;white-space:nowrap}
 .ep-cg small{display:block;font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ep-cg .ep-reste{background:#eef7f0}
+.ep-ret{background:var(--nb,#f6f2f3);border-radius:10px;padding:8px 10px;font-size:13px}
+div.ep-ret,.ep-ret summary{display:flex;align-items:center;gap:8px}
+.ep-ret summary{cursor:pointer;list-style:none}.ep-ret summary::-webkit-details-marker{display:none}
+.ep-ret summary::after{content:'▾';color:#b3261e}.ep-ret[open] summary::after{content:'▴'}
+.ep-ret span{flex:1}.ep-ret b.ok{color:#1e6e32}.ep-ret.ko{background:#fdecea;color:#3d1512}.ep-ret.ko summary b{color:#b3261e;font-size:15px}
+.ret-j{padding:3px 0 3px 12px}
 .ep-ca{display:flex;flex-wrap:wrap;gap:6px}
 .ep-ca .btn{padding:6px 9px;font-size:12.5px}
 .ep-ca .ep-open{margin-left:auto;border:0;background:none;color:var(--pk,#b86b7d);font-weight:700}
