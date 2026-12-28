@@ -511,6 +511,39 @@
     if (essaisReseau >= 3) return;
     clearTimeout(minuterieReseau); minuterieReseau = setTimeout(function () { sync(true); }, 5000 * Math.pow(2, essaisReseau++));
   }
+  /* Deux appareils ont créé en même temps le même modèle (même nom, identifiants différents) : la base refuse le deuxième.
+     Le modèle en ligne est repris et les produits y sont rattachés. Si le modèle local a des composants ou un bon de sortie, ou si
+     le produit contient d'autres changements non envoyés, rien n'est jeté : le choix reste à l'utilisateur. */
+  async function fusionnerModeles() {
+    var fait = false, L = REJECTED.filter(function (r) { return r.garde && r.t === 'modeles' && r.code === '23505'; });
+    for (var i = 0; i < L.length; i++) {
+      var id = String(L[i].id), loc = mem('modeles').get(id), enLigne = null; if (!loc) continue;
+      mem('modeles').forEach(function (m, k) {
+        if (k !== id && m.nom === loc.nom && !OUTBOX.concat(REJECTED).some(function (o) { return o.t === 'modeles' && String(o.id) === k; })) enLigne = m;
+      });
+      var utilise = false; ['composants', 'bons_sortie'].forEach(function (t) { mem(t).forEach(function (c) { if (String(c.modele_id) === id) utilise = true; }); });
+      if (!enLigne || utilise) continue;
+      var pr = []; mem('produits').forEach(function (p) { if (String(p.modele_id) === id) pr.push(p); });
+      var q = { data: [] };
+      if (pr.length) { try { q = await remote.from('produits').select('*').in('id', pr.map(function (p) { return p.id; })); } catch (e) { q = { error: e }; } }
+      if (q.error) continue;
+      var puts = [];
+      pr.forEach(function (p) {
+        var o = (q.data || []).find(function (x) { return String(x.id) === String(p.id); }), pid = String(p.id);
+        var mien = Object.assign({}, p, { modele_id: enLigne.id });
+        if (o && sameRow(Object.assign({}, mien, { modele_id: o.modele_id }), o)) {      // seul le lien vers le modèle changeait
+          mien = o;
+          REJECTED = REJECTED.filter(function (x) { return !(x.t === 'produits' && String(x.id) === pid); });
+          OUTBOX = OUTBOX.filter(function (x) { return !(x.t === 'produits' && String(x.id) === pid); });
+        }
+        mem('produits').set(pid, mien); puts.push(['produits', mien]);
+      });
+      mem('modeles').delete(id);
+      REJECTED = REJECTED.filter(function (x) { return !(x.t === 'modeles' && String(x.id) === id); });
+      await persist(puts, [['modeles', id]]); fait = true;
+    }
+    return fait;
+  }
   async function pullReel(first, force) {
     if (!remote || pulling || !navigator.onLine) return false;
     if (!(await allowed())) return false;
@@ -545,6 +578,7 @@
         } else absents.forEach(function (id) { M.delete(id); dels.push([t, id]); changedAny = true; });
         if (puts.length || dels.length) await persist(puts, dels);
       }
+      if (await fusionnerModeles()) changedAny = true;
       META.lastPull = Date.now(); if (complet) dernierComplet = Date.now();
       recu = ''; recuGrave = false; essaisReseau = 0;
       if (protege.length) { recuGrave = true; recu = 'La base en ligne contient moins de données que ce PC — rien n’a été effacé sur ce PC (' + protege.join(', ') + ')'; console.warn('Maria Bag —', recu); }
