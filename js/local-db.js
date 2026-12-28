@@ -573,6 +573,17 @@
         // PROTECTION : si la base en ligne renvoie beaucoup moins de lignes que ce PC (incident, projet restauré vide,
         // accès refusé…), on n'efface RIEN ici. Seules quelques suppressions faites sur un autre appareil sont reprises.
         var absents = []; M.forEach(function (row, id) { if (!seen[id] && !pending[id]) absents.push(id); });
+        // Composants d'un produit qui a ses lignes de coût : recalculés depuis ces lignes. Garder d'anciennes copies absentes en ligne
+        // empêcherait de les recréer (et l'appareil croirait la fiche complète) : on les retire, l'écran Production les refait et les envoie.
+        if (t === 'composants' && absents.length) {
+          var avecLignes = {}, recalc = {};
+          mem('produit_lignes').forEach(function (l) { avecLignes[String(l.produit_id)] = 1; });
+          mem('produits').forEach(function (p) { if (p.modele_id && avecLignes[String(p.id)]) recalc[String(p.modele_id)] = 1; });
+          absents = absents.filter(function (id) {
+            if (!recalc[String(M.get(id).modele_id)]) return true;
+            M.delete(id); dels.push([t, id]); changedAny = true; return false;
+          });
+        }
         if (!force && absents.length && ((!lu.total) || (absents.length > 5 && absents.length > M.size * 0.3))) {
           protege.push(t + ' (' + absents.length + ')');
         } else absents.forEach(function (id) { M.delete(id); dels.push([t, id]); changedAny = true; });
